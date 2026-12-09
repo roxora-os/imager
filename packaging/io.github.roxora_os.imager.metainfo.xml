@@ -29,6 +29,11 @@
   <url type="bugtracker">https://github.com/roxora-os/imager/issues</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.2" date="2026-12-10">
+      <description>
+        <p>Maskrom: each board's own steps into Maskrom mode and its cable; the Radxa ROCK 4D takes a USB-A to USB-A cable. The JLCLab TaishanPi 3M, written to its eMMC over USB. A write that finds no board lists what to check. Downloads that cannot reach their server say so in plain words. In-app updates remove the files they downloaded.</p>
+      </description>
+    </release>
     <release version="0.2.1" date="2026-11-28">
       <description>
         <p>Images a release carries in parts may name them .001, .002 as well as .part1, .part2.</p>

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.2
 
 - Maskrom: each board has its own steps into Maskrom mode and names its
   cable, from Maskrom Studio. The Radxa ROCK 4D takes a USB-A to USB-A
