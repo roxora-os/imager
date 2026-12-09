@@ -74,11 +74,12 @@ function createWindow() {
   // Never larger than the screen's work area (a 1366x768 laptop at 125%
   // has 1093x614 to give): a window taller than the screen hides its
   // bottom, the wizard's buttons with it, and no scrolling inside it can
-  // reach that.
+  // reach that. At least 560 high (as Maskrom Studio): at 480 the content
+  // kept about 250 px and the review needed scrolling for what is erased.
   const area = screen.getPrimaryDisplay().workAreaSize;
   win = new BrowserWindow({
     width: Math.min(1100, area.width), height: Math.min(760, area.height),
-    minWidth: Math.min(720, area.width), minHeight: Math.min(480, area.height),
+    minWidth: Math.min(720, area.width), minHeight: Math.min(560, area.height),
     show: false,
     title: 'Roxora Imager',
     // The design icon (resources/icons/, from roxora-os/design) for the title

@@ -41,7 +41,7 @@ async function check(page, tag, at, within = null) {
   } else console.log(`${tag}: fits, nothing to scroll`);
 }
 
-for (const [w, h] of [[900, 600], [1024, 700], [720, 480]]) {
+for (const [w, h] of [[900, 600], [1024, 700], [720, 560]]) {
   const app = await electron.launch({ args: ['.', '--dev-sample'], env });
   const page = await app.firstWindow();
   page.on('pageerror', (e) => failures.push(`${w}x${h}: ${e.message}`));

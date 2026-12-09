@@ -24,6 +24,9 @@
   removed once the new app is in place (macOS), and the folders an update
   downloaded into are cleared at the next start (all systems). From
   Maskrom Studio.
+- The window can no longer be made lower than 560 pixels (was 480), where
+  the page had about 250 pixels left. A focused text field shows its focus
+  once, with its border, not with the browser's outline inside it as well.
 
 ## 0.2.1
 
