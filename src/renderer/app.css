@@ -139,6 +139,14 @@ html, body, #root { height: 100%; }
 /* PatternFly leaves focus to the browser's outline (inset on a search box);
    give it PatternFly's focus colour instead of the system accent. */
 :focus-visible { outline-color: var(--pf-t--global--focus-ring--color--default); }
+/* A text field shows focus once, with its own border (PatternFly's hover
+   border, in the focus colour), not with the inset browser outline on top
+   (from Maskrom Studio). */
+.pf-v6-c-form-control > :is(input, textarea):focus-visible { outline: none; }
+.pf-v6-c-form-control:focus-within {
+  --pf-v6-c-form-control--after--BorderWidth: var(--pf-t--global--border--width--control--hover);
+  --pf-v6-c-form-control--after--BorderColor: var(--pf-t--global--focus-ring--color--default);
+}
 
 /* About Roxora Imager: PatternFly's about modal box sized to its rows
    (about 44rem wide, as tall as the content), no artwork behind the text,
