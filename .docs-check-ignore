@@ -1,0 +1,8 @@
+# scripts/check-docs: a path in backticks shortly after one of these names
+# is that project's, not this repository's.
+external roxora-os/build
+external roxora-os/edk2-webflash
+external roxora-os/design
+external rkbin
+external RKDevelopTool-GUI
+external etcher-sdk

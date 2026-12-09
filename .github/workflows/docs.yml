@@ -1,0 +1,24 @@
+name: docs
+
+# scripts/check-docs (the copy shared with Maskrom Studio): relative links,
+# repository paths in backticks, em and en dashes. Python only, no npm
+# install.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    name: Docs drift
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Links, paths and dashes
+        run: python3 scripts/check-docs

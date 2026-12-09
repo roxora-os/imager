@@ -217,6 +217,7 @@ node test/e2e/sd-ramdisk-mac.mjs           # SD write through authopen to a RAM 
 node --test test/webflash/*.test.js        # modules copied from edk2-webflash
 node scripts/shots.mjs dev/shots           # screenshots, light and dark
 node scripts/web-shots.mjs dev/web-shots   # the web version, served under /imager/
+python3 scripts/check-docs                 # the Markdown docs: links, paths in backticks, no em or en dashes
 ```
 
 The Maskrom tests use a pretend board (`test/fake-rockchip.ts`) that speaks
