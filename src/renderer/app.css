@@ -124,6 +124,8 @@ html, body, #root { height: 100%; }
 .footer-note { color: var(--pf-t--global--text--color--subtle); }
 .detail { font-family: var(--pf-t--global--font--family--mono); font-size: var(--pf-t--global--font--size--sm); word-break: break-all; }
 .log .pf-v6-c-code-block__code { max-height: 18rem; overflow: auto; display: block; }
+/* Where a board without a Maskrom button has its pads (maskrom/boards.ts maskromPhoto). */
+.maskrom-photo { display: block; width: 100%; max-width: 48rem; height: auto; margin-block-end: var(--pf-t--global--spacer--md); border-radius: var(--pf-t--global--border--radius--small); }
 
 /* Board step: the vendor list from md, a select below it. */
 .vendor-list { display: none; }

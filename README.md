@@ -9,7 +9,14 @@ images in two ways, or saves them as a file:
   it against the release SHA-256, writes it, then reads the drive back and
   compares it with the release.
 - **Board storage over USB (Maskrom).** Writes a board's eMMC or SPI NOR
-  flash through its USB-C port, with the same read-back check.
+  flash over USB, with the same read-back check: the ArmSoM CM5-IO and
+  the JLCLab TaishanPi 3M (eMMC), and the Radxa ROCK 4D (SPI NOR flash).
+  The Destination step gives each board's own steps into Maskrom mode and
+  its cable: the CM5-IO has a Maskrom button and a USB-C port; the ROCK 4D
+  has a button too, but its USB-C port only supplies power, so it takes a
+  USB-A to USB-A cable in its upper USB 3.0 port; the TaishanPi 3M has no
+  button, and its two MSK pads are shorted instead (a photo shows where),
+  with the USB-C port marked OTG+DP.
   On the eMMC it can also write a vendor's Rockchip `update.img` (a
   factory firmware package) the way RKDevTool's Upgrade Firmware does, and
   after a whole image it can clear the old backup partition table at the

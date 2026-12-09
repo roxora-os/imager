@@ -26,7 +26,7 @@ import type { CacheInfo } from '../main/cache';
 import { INTERNAL_WORDS, type HiddenDrive, type Target } from '../shared/targets';
 import { APT_COMMAND, brewCommand, type UpdateCheck, type UpdateOffer, type UpdateResult } from '../shared/update';
 import { CHANNELS, type Channel } from '../shared/channel';
-import { maskromBoard, STORAGES, type StorageId } from '../maskrom/boards';
+import { maskromBoard, STORAGES, type MaskromBoard, type StorageId } from '../maskrom/boards';
 import { RKBIN_HOST } from '../maskrom/loaders';
 import { SPI_FLASH_FALLBACK, spiFileProblem } from '../maskrom/spi-check';
 import { BOARD_GONE, type Stage } from '../maskrom/sequence';
@@ -73,7 +73,7 @@ interface Run {
   /** A save to a file: its token, for Show in folder. */
   saved?: string;
   /** A write over Maskrom: the board, to show how to put it back into Maskrom mode. */
-  board?: { name: string; soc: string };
+  board?: { name: string; soc: string; mb: MaskromBoard };
   /** Where the copy of the SPI NOR flash taken before the write was kept. */
   backup?: string;
 }
@@ -553,14 +553,15 @@ function DriversNote() {
   return <Content component="p">{t('macOS needs no driver.')}</Content>;
 }
 
-/** How a board gets into Maskrom mode. */
-function ConnectSteps() {
+/** How a board gets into Maskrom mode: its own steps and cable (maskrom/boards.ts). */
+function ConnectSteps({ mb }: { mb: MaskromBoard }) {
   return (
-    <ol>
-      <li>{t('Disconnect power from the board.')}</li>
-      <li>{t("Hold the Maskrom button and connect the board's USB-C port to this computer.")}</li>
-      <li>{t('Release the button after two seconds.')}</li>
-    </ol>
+    <>
+      <p>{t(mb.cable)}</p>
+      <ol>{mb.maskromSteps.map((s) => <li key={s}>{t(s)}</li>)}</ol>
+      {mb.maskromNote && <p>{t(mb.maskromNote)}</p>}
+      {mb.maskromPhoto && <img src={`resources/boards/${mb.maskromPhoto}`} alt={t('Where the MSK pads are')} className="maskrom-photo" />}
+    </>
   );
 }
 
@@ -736,7 +737,7 @@ function DestinationStep(p: {
               isDisabled={!mb || p.custom}
               label={t('Board storage over USB (Maskrom)')}
               description={p.custom ? t('Not for the image file chosen in the Image step. Choose a board and one of its release images to write over USB; a file can be chosen there as well.')
-                : mb ? `${t("Through the board's USB-C port: {storages}.", { storages: mb.storages.map((s) => t(STORAGES[s].label)).join(t(', or ')) })} ${loaderNote()}`
+                : mb ? `${t(mb.port, { storages: mb.storages.map((s) => t(STORAGES[s].label)).join(t(', or ')) })} ${loaderNote()}`
                 : t('Maskrom writing is not set up for {board}.', { board: p.boardName })} />
             {api.pickSaveFile && (
               <Radio id="method-file" name="method" isChecked={p.method === 'file'} onChange={() => p.setMethod('file')}
@@ -864,7 +865,7 @@ function DestinationStep(p: {
               <Stack hasGutter>
                 {!WEB && <MaskromLive board={p.boardName} soc={mb.soc} />}
                 <Content id="connect">
-                  <ConnectSteps />
+                  <ConnectSteps mb={mb} />
                   <DriversNote />
                 </Content>
               </Stack>
@@ -952,7 +953,7 @@ function RunView({ run, onCancel, onDone, onRetry, onBack, facts, reconnect }: {
             <Title headingLevel="h3">{t('Put the board back into Maskrom mode')}</Title>
             <Content component="p">{t('The USB connection to the board ended during the write (the cable was pulled, a plug is loose, or the board restarted).')}</Content>
             {!WEB && <MaskromLive board={run.board.name} soc={run.board.soc} />}
-            <Content><ConnectSteps /></Content>
+            <Content><ConnectSteps mb={run.board.mb} /></Content>
             <Content component="p">{t('Then press Try again: your choices are kept, the board is found again, the loader is sent again and the write starts over. Files already downloaded are not downloaded again.')}</Content>
           </Stack>
         )}
@@ -1722,7 +1723,7 @@ export function App() {
     // SPI NOR: refuse a storage of another size, and keep a copy of the flash first where the app can save one.
     const keepSpi = storage === 'spinor' && !!api.keepSpiBackup;
     const r: Run = {
-      kind: 'maskrom', log: [], result: null, board: { name: cur?.boardName ?? mb.boardName, soc: mb.soc },
+      kind: 'maskrom', log: [], result: null, board: { name: cur?.boardName ?? mb.boardName, soc: mb.soc, mb },
       stages: [
         { id: 'prepare', label: source === 'release' ? t('Download, check and decompress') : source === 'spi' ? t('Download and check') : source === 'update' ? t('Read the update.img') : t('Prepare the file'), percent: 0 },
         { id: 'loader', label: t('Send the loader and wait for the board'), percent: null },

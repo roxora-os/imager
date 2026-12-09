@@ -24,6 +24,7 @@ console.log(`desktop app released: ${hasRelease}`);
 const downloadProxy = (process.env.ROXORA_DOWNLOAD_PROXY ?? '').trim();
 console.log(`download proxy: ${downloadProxy || 'none'}`);
 mkdirSync(`${out}/resources/xzwasm`, { recursive: true });
+mkdirSync(`${out}/resources/boards`, { recursive: true });
 
 const web = { bundle: true, platform: 'browser', target: 'chrome120', format: 'esm', minify: true, logLevel: 'warning' };
 await build({
@@ -37,7 +38,7 @@ cpSync('src/web/index.html', `${out}/index.html`);
 cpSync('src/web/coi-serviceworker.js', `${out}/coi-serviceworker.js`);
 cpSync('src/renderer/theme.js', `${out}/theme.js`);
 // Rockchip's loader is not copied: the page builds it from rkbin (src/maskrom/loaders.ts).
-for (const f of ['roxora-mark.svg', 'sample-catalog.json', 'xzwasm/xzwasm.wasm']) {
+for (const f of ['roxora-mark.svg', 'sample-catalog.json', 'xzwasm/xzwasm.wasm', 'boards/tspi3m-maskrom.jpg']) {
   cpSync(`resources/${f}`, `${out}/resources/${f}`);
 }
 if (!existsSync('vendor/rkdeveloptool-wasm/rkdeveloptool.wasm')) {

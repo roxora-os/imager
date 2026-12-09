@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Maskrom: each board has its own steps into Maskrom mode and names its
+  cable, from Maskrom Studio. The Radxa ROCK 4D takes a USB-A to USB-A
+  cable in its upper USB 3.0 port, since its USB-C port only supplies
+  power; the steps used to say USB-C for every board.
+- Maskrom: the JLCLab TaishanPi 3M. Its Roxora images can be written to its
+  eMMC over USB. It has no Maskrom button: the steps say to short its two
+  MSK pads, with a photo of where they are.
+
 ## 0.2.1
 
 - An image a release carries in parts may name them <file>.001, <file>.002

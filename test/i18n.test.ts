@@ -66,7 +66,8 @@ describe('i18n', () => {
   it('has Chinese for the texts the page builds from other modules', () => {
     const keys = [
       ...Object.values(STORAGES).flatMap((s) => [s.label, s.note]),
-      ...MASKROM_BOARDS.flatMap((b) => (b.imageNote ? [b.imageNote] : [])),
+      ...MASKROM_BOARDS.flatMap((b) => [...(b.imageNote ? [b.imageNote] : []), ...b.maskromSteps,
+        ...(b.maskromNote ? [b.maskromNote] : []), b.port, b.cable]),
       ...Object.values(FLAVOR_NAMES), ...Object.values(INTERNAL_WORDS),
       'Stable', 'Prerelease', 'CI', 'System', 'Light', 'Dark', 'Ubuntu', 'Desktop', 'Kernel', 'Size',
     ];
