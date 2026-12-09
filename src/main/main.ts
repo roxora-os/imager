@@ -215,7 +215,7 @@ async function describeForPage(path: string): Promise<LocalImage | { error: stri
   }
 }
 
-// Unpackaged builds only: the file "chosen" without a dialog, for the screenshots.
+// Unpackaged builds only: the file "chosen" without a dialog (an image file, or a file to write over Maskrom), for the screenshots.
 const TEST_PICK = !app.isPackaged ? process.env.ROXORA_IMAGER_TEST_PICK : undefined;
 
 ipcMain.handle('sd:pick', async () => {
@@ -411,7 +411,7 @@ ipcMain.handle('maskrom:prepare', async (e, imageId: string, what: 'image' | 'sp
 });
 
 ipcMain.handle('maskrom:pick', async (e) => {
-  const r = await dialog.showOpenDialog(win!, {
+  const r = TEST_PICK ? { canceled: false, filePaths: [TEST_PICK] } : await dialog.showOpenDialog(win!, {
     title: 'Choose an image or bootloader file',
     properties: ['openFile'],
     filters: [{ name: 'Images', extensions: ['img', 'bin', 'xz', 'gz', 'bz2'] }, { name: 'All files', extensions: ['*'] }],
@@ -563,7 +563,10 @@ app.whenReady().then(() => {
   // Unpackaged builds only: let the WebUSB smoke test (scripts/usb-smoke.mjs)
   // reach a device that is not a Rockchip board, and serve it a test file.
   const testVid = !app.isPackaged ? Number(process.env.ROXORA_IMAGER_USB_TEST_VID ?? NaN) : NaN;
-  const vendorIds = Number.isInteger(testVid) ? [ROCKCHIP_VID, testVid] : [ROCKCHIP_VID];
+  // ROXORA_IMAGER_USB_NONE: no USB device at all, so the screenshots of a
+  // Maskrom write that finds no board never reach a real one.
+  const noUsb = !app.isPackaged && process.env.ROXORA_IMAGER_USB_NONE === '1';
+  const vendorIds = noUsb ? [] : Number.isInteger(testVid) ? [ROCKCHIP_VID, testVid] : [ROCKCHIP_VID];
   if (!app.isPackaged && process.env.ROXORA_IMAGER_TEST_SERVE) serveFileAs('test', process.env.ROXORA_IMAGER_TEST_SERVE);
   if (!app.isPackaged && process.env.ROXORA_IMAGER_TEST_SERVE_XZ) serveFileAs('xz', process.env.ROXORA_IMAGER_TEST_SERVE_XZ);
   installUsbHandlers(session.defaultSession, { origins: [ORIGIN], vendorIds }, askUsb);

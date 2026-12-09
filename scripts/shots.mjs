@@ -377,6 +377,59 @@ for (const [w, h, tag] of [[1100, 760, 'd'], [720, 640, 'm']]) {
     chmodSync(dir, 0o755);
   }
 }
+// A Maskrom write that finds no board: the run page lists what to check,
+// with the board's own cable. Sample data cannot be written, so this takes
+// the real releases from GitHub; the file written is a made-up bootloader
+// from this computer. No USB device is reachable from the app
+// (ROXORA_IMAGER_USB_NONE), so a board connected to this computer is never
+// written. The loader is built from rkbin first, as in a real write. Without
+// a connection to GitHub the pictures are skipped, not failed.
+for (const [w, h, tag] of [[1100, 760, 'd'], [720, 640, 'm']]) {
+  const pick = join(mkdtempSync(join(tmpdir(), 'shots-')), 'bootloader.img');
+  writeFileSync(pick, Buffer.alloc(64 * 1024, 7));
+  const app = await electron.launch({ args: ['.'],
+    env: { ...env, ROXORA_IMAGER_SAMPLE: '0', ROXORA_IMAGER_TEST_PICK: pick, ROXORA_IMAGER_USB_NONE: '1', ROXORA_IMAGER_SHOW_PLATFORM: 'linux' } });
+  const page = await app.firstWindow();
+  page.on('pageerror', (e) => errors.push(`no-board-${tag}: ${e.message}`));
+  await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [w, h]);
+  await page.evaluate(() => { localStorage.setItem('theme', 'light'); localStorage.setItem('lang', 'en'); });
+  await page.reload();
+  const shot = async (name) => {
+    await page.mouse.move(1, 1);
+    await page.waitForTimeout(400);
+    const b64 = await app.evaluate(async ({ BrowserWindow }) =>
+      (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));
+    writeFileSync(`${out}/${name}-${tag}-light.png`, Buffer.from(b64, 'base64'));
+  };
+  if (!(await page.waitForSelector('.board-search input', { timeout: 60000 }).catch(() => null))) {
+    console.log(`no board ${tag}: skipped, the releases did not load`);
+    await app.close();
+    continue;
+  }
+  await page.fill('.board-search input', 'rock4d');
+  await page.press('.board-search input', 'Enter');
+  await page.click('.pf-v6-c-wizard__footer button:has-text("Next")');
+  await page.click('.pf-v6-c-wizard__footer button:has-text("Next")');
+  await page.click('label[for=method-maskrom]');
+  await page.click('label[for=src-file]');
+  await page.click('button:has-text("Choose file")');
+  await page.waitForSelector('text=bootloader.img');
+  await page.click('.pf-v6-c-wizard__footer button:has-text("Review")');
+  await page.click('.pf-v6-c-wizard__footer button:has-text("Erase and write")');
+  await page.click('.pf-v6-c-modal-box__footer button:has-text("Erase and write")');
+  await page.waitForSelector('#run-keep');
+  await page.waitForSelector('h2:has-text("Stopped")', { timeout: 120000 });
+  if (await page.locator('#no-board').count()) {
+    const text = await page.locator('#no-board').innerText();
+    if (!text.includes('USB-A to USB-A')) throw new Error(`What to check does not name the ROCK 4D's cable:\n${text}`);
+    await shot('6-maskrom-no-board');
+    await page.locator('#no-board li').last().scrollIntoViewIfNeeded();
+    await shot('6-maskrom-no-board-list');
+  } else {
+    console.log(`no board ${tag}: skipped, the write stopped with "${await page.locator('.pf-v6-c-alert__title').first().innerText()}"`);
+  }
+  await app.close();
+}
 // The update notice, the update dialog and the answers to "Check now" in the
 // settings, with a made-up answer instead of GitHub (unpackaged builds only).
 for (const [w, h, tag] of [[1100, 760, 'd'], [720, 640, 'm']]) {

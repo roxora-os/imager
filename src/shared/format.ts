@@ -15,3 +15,13 @@ export function formatBytes(n: number): string {
 export function uncompressedName(name: string): string {
   return name.replace(/\.(xz|gz|bz2)$/i, '') || name;
 }
+
+// A download that cannot reach its server: Electron's net::ERR_* codes and
+// Node's (undici's "fetch failed", getaddrinfo and socket errors). From
+// Maskrom Studio's run view.
+const NETWORK = /net::ERR_[A-Z_]+|fetch failed|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENETUNREACH|socket hang up/i;
+
+/** The system's code when `reason` says the network failed, else null. */
+export function networkCode(reason: string): string | null {
+  return NETWORK.exec(reason)?.[0] ?? null;
+}

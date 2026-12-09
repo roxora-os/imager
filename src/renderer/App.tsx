@@ -20,7 +20,7 @@ import {
   compareImages, flavorWords, groupByBoard, splitByRelease, type Board, type CatalogImage, type CatalogRelease, type ImageSortKey,
 } from '../shared/catalog';
 import { BOARD_REQUEST_URL, queryWords, vendorCounts, visibleBoards } from '../shared/boardsearch';
-import { formatBytes, uncompressedName } from '../shared/format';
+import { formatBytes, networkCode, uncompressedName } from '../shared/format';
 import type { CatalogResult, ImagerApi, JobProgress, LocalImage, PreparedFile, ProblemFacts, SaveSubject, SaveTarget, UpdateImageFile } from '../shared/ipc';
 import type { CacheInfo } from '../main/cache';
 import { INTERNAL_WORDS, type HiddenDrive, type Target } from '../shared/targets';
@@ -29,7 +29,7 @@ import { CHANNELS, type Channel } from '../shared/channel';
 import { maskromBoard, STORAGES, type MaskromBoard, type StorageId } from '../maskrom/boards';
 import { RKBIN_HOST } from '../maskrom/loaders';
 import { SPI_FLASH_FALLBACK, spiFileProblem } from '../maskrom/spi-check';
-import { BOARD_GONE, type Stage } from '../maskrom/sequence';
+import { BOARD_GONE, NO_BOARD, type Stage } from '../maskrom/sequence';
 import { startMaskrom, type MaskromJob } from './maskrom-client';
 import { maskromStatus, ROCKCHIP_VID, type MaskromStatus, type SeenDevice } from '../shared/maskrom-detect';
 import { readTheme, applyTheme, type Theme } from './theme';
@@ -53,6 +53,12 @@ const DESKTOP_URL = typeof __APP_HAS_RELEASE__ !== 'undefined' && !__APP_HAS_REL
   ? 'https://github.com/roxora-os/imager#install' : 'https://github.com/roxora-os/imager/releases';
 const RPI_IMAGER_URL = 'https://www.raspberrypi.com/software/';
 // Rockchip's loader is not shipped with the app (maskrom/loaders.ts).
+/** Why a run stopped, for its title: a failed download in plain words, with the system's code kept for a search. */
+function failText(reason: string): string {
+  const code = networkCode(reason);
+  return code ? t("No connection to the download server ({code}). Check this computer's internet connection, then try again.", { code }) : msg(reason);
+}
+
 const loaderNote = () => t("The first Maskrom write downloads Rockchip's loader from {host} (rockchip-linux/rkbin) and checks it.", { host: RKBIN_HOST });
 
 type Method = 'sd' | 'maskrom' | 'file';
@@ -554,10 +560,10 @@ function DriversNote() {
 }
 
 /** How a board gets into Maskrom mode: its own steps and cable (maskrom/boards.ts). */
-function ConnectSteps({ mb }: { mb: MaskromBoard }) {
+function ConnectSteps({ mb, cable = true }: { mb: MaskromBoard; cable?: boolean }) {
   return (
     <>
-      <p>{t(mb.cable)}</p>
+      {cable && <p>{t(mb.cable)}</p>}
       <ol>{mb.maskromSteps.map((s) => <li key={s}>{t(s)}</li>)}</ol>
       {mb.maskromNote && <p>{t(mb.maskromNote)}</p>}
       {mb.maskromPhoto && <img src={`resources/boards/${mb.maskromPhoto}`} alt={t('Where the MSK pads are')} className="maskrom-photo" />}
@@ -916,6 +922,13 @@ function RunView({ run, onCancel, onDone, onRetry, onBack, facts, reconnect }: {
     <PageSection isFilled aria-label={working}>
       <Stack hasGutter className="step">
         <Title headingLevel="h2">{run.result ? (run.result.ok ? t('Done') : t('Stopped')) : working}</Title>
+        {!run.result && (
+          <Content component="p" className="step-lead" id="run-keep">
+            {run.kind === 'maskrom' ? t('Keep the board connected and this window open until it says Done.')
+              : run.kind === 'sd' ? t('Keep the drive connected and this window open until it says Done.')
+              : t('Keep this window open until it says Done.')}
+          </Content>
+        )}
         {/* Twice the space between stages as between a stage's title and its bar. */}
         <Flex direction={{ default: 'column' }} spaceItems={{ default: 'spaceItemsXl' }}>
           {run.stages.map((s) => (
@@ -947,6 +960,24 @@ function RunView({ run, onCancel, onDone, onRetry, onBack, facts, reconnect }: {
           <Content component="p" id="spi-backup" className="selectable">
             {t('Before writing, the SPI NOR flash was copied to {path} ({file}). To put it back, write that file to the SPI NOR flash with A file on this computer.', { path: run.backup, file: 'spi-nor-before.bin' })}
           </Content>
+        )}
+        {run.result?.reason === NO_BOARD && run.board && (
+          <Stack hasGutter id="no-board">
+            <Title headingLevel="h3">{t('What to check')}</Title>
+            {!WEB && <MaskromLive board={run.board.name} soc={run.board.soc} />}
+            <Content>
+              <ul>
+                <li>{t('The board is in Maskrom mode. A board that starts its system or shows a picture is not: disconnect its power and do the steps again.')}</li>
+                <li>{t(run.board.mb.cable)} {t('Try another USB port of this computer, not a hub.')}</li>
+                {api.platform === 'win32' && <li>{t('Windows: the WinUSB driver is installed with Zadig, as the Destination step shows.')}</li>}
+                {api.platform === 'linux' && <li>{t('Linux: the udev rule is in place. The .deb and .rpm packages add it; with the AppImage, the Destination step shows it.')}</li>}
+                <li>{t('Only this board is connected over USB, no other Rockchip device.')}</li>
+              </ul>
+              <p>{t('The steps into Maskrom mode on the {board}:', { board: run.board.name })}</p>
+              <ConnectSteps mb={run.board.mb} cable={false} />
+            </Content>
+            <Content component="p">{t('Then press Try again. Your choices are kept, and files already downloaded are not downloaded again.')}</Content>
+          </Stack>
         )}
         {run.result?.gone && run.board && (
           <Stack hasGutter id="board-gone">
@@ -1676,7 +1707,7 @@ export function App() {
         ? { ok: true, title: custom ? t('Saved') : t('Saved and checked'), detail: `SHA-256 ${res.sha256}`, text: custom
           ? t('{path} holds {name}, decompressed. The file is not a Roxora release image and was not checked against one.', { path: tgt.path, name })
           : t('{path} holds {name}, decompressed. It matches the release.', { path: tgt.path, name }) }
-        : { ok: false, title: msg(res.reason), text: /Nothing was saved/.test(res.reason) ? '' : t('Nothing was saved under that name.'), reason: res.reason,
+        : { ok: false, title: failText(res.reason), text: /Nothing was saved/.test(res.reason) ? '' : t('Nothing was saved under that name.'), reason: res.reason,
           ...(res.detail ? { detail: res.detail } : {}) },
     });
   };
@@ -1713,7 +1744,7 @@ export function App() {
         ? { ok: true, title: t('Written and verified'), text: custom
           ? t('{drive} holds {name}. The read-back matches the image file (SHA-256 {sha}). The file is not a Roxora release image and was not checked against one. You can remove the drive.', { drive: target.description, name, sha: res.sha256 })
           : t('{drive} holds {name}. The read-back matches the release (SHA-256 {sha}). You can remove the drive.', { drive: target.description, name, sha: res.sha256 }) }
-        : { ok: false, title: msg(res.reason), text: /Nothing was written/.test(res.reason) ? '' : t('The drive may be partly written.'), reason: res.reason, ...(res.detail ? { detail: res.detail } : {}) },
+        : { ok: false, title: failText(res.reason), text: /Nothing was written/.test(res.reason) ? '' : t('The drive may be partly written.'), reason: res.reason, ...(res.detail ? { detail: res.detail } : {}) },
     });
   };
 
@@ -1742,7 +1773,7 @@ export function App() {
       const off = api.onProgress((p) => setStage('prepare', { percent: p.total ? Math.min(100, Math.floor(p.bytes * 100 / p.total)) : null, detail: p.stage }));
       const res = await api.prepareMaskrom(image.id, source === 'spi' ? 'spi' : 'image');
       off();
-      if ('error' in res) { finish({ ok: false, title: msg(res.error), text: t('Nothing was written.'), reason: res.error }); return; }
+      if ('error' in res) { finish({ ok: false, title: failText(res.error), text: t('Nothing was written.'), reason: res.error }); return; }
       prepared = res;
     }
     if (!prepared) { finish({ ok: false, title: t('No file to write was chosen.'), text: t('Nothing was written.') }); return; }
@@ -1752,7 +1783,7 @@ export function App() {
     const loader = await api.getLoader(mb.loader);
     if ('error' in loader) {
       if (source !== 'file' && source !== 'update') api.releaseMaskrom(prepared.token);
-      finish({ ok: false, title: msg(loader.error), text: t('Nothing was written.'), reason: loader.error });
+      finish({ ok: false, title: failText(loader.error), text: t('Nothing was written.'), reason: loader.error });
       return;
     }
     setStage('loader', { percent: null, detail: undefined });
@@ -1806,7 +1837,7 @@ export function App() {
     const gpt = 'clearedBackupGpt' in res && res.clearedBackupGpt ? t(' The old backup partition table at the end was cleared.') : '';
     const where = { name: prepared.name, storage: t(st.label) };
     finish(!res.ok
-      ? { ok: false, title: msg(res.reason), text: t('Check the connection and the output below.'), reason: res.reason,
+      ? { ok: false, title: failText(res.reason), text: t('Check the connection and the output below.'), reason: res.reason,
         ...(res.detail ? { detail: res.detail } : {}), ...(res.reason.startsWith(BOARD_GONE) ? { gone: true } : {}) }
       : res.verified === 'match'
         ? { ok: true, title: t('Written and verified'), text: t('{name} is on the {storage}. The read-back matches (SHA-256 {sha}).', { ...where, sha: res.sha256 }) + gpt + restarting }
@@ -1820,7 +1851,7 @@ export function App() {
   // Try again, never in a run that waits for nothing.
   const guarded = (start: () => Promise<void>) => start().catch((e: unknown) => {
     const reason = String((e as Error)?.message ?? e);
-    setRun((cur) => ({ ...(cur ?? { kind: method, stages: [], log: [] }), result: { ok: false, title: msg(reason), text: '', reason } }));
+    setRun((cur) => ({ ...(cur ?? { kind: method, stages: [], log: [] }), result: { ok: false, title: failText(reason), text: '', reason } }));
   });
   // A save erases nothing, so it needs no second question.
   const onWrite = () => { if (method === 'file') guarded(startSave); else setConfirm(true); };

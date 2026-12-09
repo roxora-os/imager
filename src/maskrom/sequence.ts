@@ -98,6 +98,8 @@ export class FlashError extends Error {}
 
 /** The start of the reason when the board left the USB bus during a write (the page shows how to get it back). */
 export const BOARD_GONE = 'The board was disconnected.';
+/** The reason when no board in Maskrom mode answers (the page lists what to check). */
+export const NO_BOARD = 'No board in Maskrom mode was found.';
 
 /**
  * After a failed command: is the board still there? `ld` once; when no
@@ -213,7 +215,7 @@ async function bringUp(r: Runner, plan: { loader: Uint8Array; reconnectTimeout?:
   const stop = (reason: string, detail?: string): never => { throw new Stopped({ ok: false, reason, ...(detail ? { detail } : {}) }); };
   hooks.stage('detect');
   const mode = parseList((await r.run(['ld'])).lines);
-  if (mode === 'none') stop('No board in Maskrom mode was found.');
+  if (mode === 'none') stop(NO_BOARD);
   if (mode === 'several') stop('More than one Rockchip device is connected. Leave only the board you want to write.');
 
   // The loader (usbplug) answers rfi; plain Maskrom cannot. On the RK3576

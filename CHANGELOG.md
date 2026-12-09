@@ -9,6 +9,14 @@
 - Maskrom: the JLCLab TaishanPi 3M. Its Roxora images can be written to its
   eMMC over USB. It has no Maskrom button: the steps say to short its two
   MSK pads, with a photo of where they are.
+- When a Maskrom write finds no board, the page lists what to check: that
+  the board is in Maskrom mode, the board's own cable in the right port,
+  the WinUSB driver on Windows or the udev rule on Linux, and that no
+  other Rockchip device is connected. A download that cannot reach its
+  server says so in plain words instead of "fetch failed" or
+  "net::ERR_...", with the code kept. While a write runs, one line says to
+  keep the board or drive connected and the window open. From Maskrom
+  Studio.
 
 ## 0.2.1
 
