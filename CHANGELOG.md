@@ -20,6 +20,10 @@
 - Destination, Maskrom: the line that says whether a board in Maskrom mode
   is connected is now at the top of the Maskrom part, seen without
   scrolling, instead of under the storage and file choices.
+- An in-app update no longer leaves files behind: the DMG in Downloads is
+  removed once the new app is in place (macOS), and the folders an update
+  downloaded into are cleared at the next start (all systems). From
+  Maskrom Studio.
 
 ## 0.2.1
 

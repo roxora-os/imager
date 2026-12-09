@@ -9,6 +9,9 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { BREW_CASK } from '../shared/update';
 
+/** Prefix of the folder the DMG is mounted on during an update (update-install.ts clears empty ones). */
+export const DMG_MOUNT_PREFIX = 'roxora-imager-dmg-';
+
 export interface RunResult { code: number | null; output: string }
 export type Run = (cmd: string, args: string[], o?: {
   env?: NodeJS.ProcessEnv; signal?: AbortSignal; onOutput?: (text: string) => void;
@@ -164,7 +167,7 @@ export async function swapAppFromDmg(o: DmgSwap): Promise<string> {
   const dir = dirname(target);
   const name = basename(target);
   const fresh = newName(dir, name);
-  const mnt = mkdtempSync(join(o.tmp ?? tmpdir(), 'roxora-imager-dmg-'));
+  const mnt = mkdtempSync(join(o.tmp ?? tmpdir(), DMG_MOUNT_PREFIX));
   const must = async (cmd: string, args: string[], what: string) => {
     log(`$ ${basename(cmd)} ${args.join(' ')}\n`);
     const r = await runner(cmd, args, { onOutput: log });

@@ -5,17 +5,43 @@
 
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, createWriteStream, existsSync, renameSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, createWriteStream, existsSync, readdirSync, renameSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { AppRelease, InstallKind } from '../shared/update';
+import { DMG_MOUNT_PREFIX } from './update-mac';
 
 export const APP_REPO = 'roxora-os/imager';
 /** Ten is enough to find the newest normal release behind a few betas. */
 export const RELEASES_API = `https://api.github.com/repos/${APP_REPO}/releases?per_page=10`;
 /** Release files are only ever downloaded from here. */
 export const DOWNLOAD_PREFIX = `https://github.com/${APP_REPO}/releases/download/`;
+
+/** Prefix of the folder an update downloads into (the Windows installer, a .deb or .rpm). */
+export const UPDATE_TMP_PREFIX = 'roxora-imager-update-';
+
+/**
+ * Remove what earlier updates left in the temp folder (from Maskrom Studio):
+ * the download folders, and empty DMG mount points. A mount point that still
+ * holds a volume is not empty and stays; a file still in use (an installer
+ * that is running) stays too. Returns the paths removed.
+ */
+export function cleanUpdateTemps(tmp: string): string[] {
+  let names: string[];
+  try { names = readdirSync(tmp); } catch { return []; }
+  const removed: string[] = [];
+  for (const n of names) {
+    const p = join(tmp, n);
+    try {
+      if (n.startsWith(UPDATE_TMP_PREFIX)) rmSync(p, { recursive: true, force: true });
+      else if (n.startsWith(DMG_MOUNT_PREFIX)) rmdirSync(p);
+      else continue;
+      if (!existsSync(p)) removed.push(p);
+    } catch { /* in use or not empty: leave it */ }
+  }
+  return removed;
+}
 
 export type Fetch = (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<Response>;
 

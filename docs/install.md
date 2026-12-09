@@ -152,4 +152,12 @@ cancelled. What happens then depends on how the app was installed:
 | Linux, .deb from an apt repository (Roxora's desktop images) | Not updated by the app: the system's software updates bring the new version once the repository has it (Roxora's within an hour of the release). The notice still says the version is out, and the dialog shows `sudo apt update && sudo apt install --only-upgrade roxora-imager` to update at once. The app tells this from a .deb installed by hand by `apt-cache policy roxora-imager`, which names the repository. |
 | Windows zip, an unpacked folder | Not updated by the app: the notice links to the release page. |
 
+The files an update downloads do not stay behind. The DMG is deleted from
+the Downloads folder once its app is in place (it stays when you have to
+drag the app yourself). The installer, .deb or .rpm is downloaded into a
+`roxora-imager-update-*` folder in the temp folder, and the app removes
+those folders, and any empty `roxora-imager-dmg-*` mount point, the next
+time it starts, when the installer or package manager has finished with
+them.
+
 The web version is always the newest and has no update function.

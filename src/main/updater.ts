@@ -17,7 +17,7 @@
 
 import { app, net, shell, type WebContents } from 'electron';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
@@ -29,8 +29,8 @@ import { pickRelease, type Channel } from '../shared/channel';
 import { loadSettings, saveSettings } from './settings';
 import { brewUpgrade, findBrew, NotInPlace, removeOldBundle, run, swapAppFromDmg } from './update-mac';
 import {
-  DOWNLOAD_PREFIX, downloadVerified, fetchReleases, packageInstallCommand, pkexec, programExists, replaceAppImage,
-  shellCommand, type Fetch,
+  cleanUpdateTemps, DOWNLOAD_PREFIX, downloadVerified, fetchReleases, packageInstallCommand, pkexec, programExists, replaceAppImage,
+  shellCommand, UPDATE_TMP_PREFIX, type Fetch,
 } from './update-install';
 
 const owns = (cmd: string, args: string[]) => {
@@ -46,9 +46,15 @@ const output = (cmd: string, args: string[]) => {
 /** The app bundle on macOS: /Applications/Roxora Imager.app. */
 const appBundle = () => app.getPath('exe').replace(/\/Contents\/MacOS\/[^/]+$/, '');
 
-/** At start: clear away the bundle a previous in-app update on macOS put aside. */
+/**
+ * At start: clear away what a previous in-app update left: the bundle macOS
+ * put aside, and the downloads in the temp folder (by now the installer or
+ * package manager that used them has finished).
+ */
 export function afterUpdateCleanup(): void {
-  if (process.platform === 'darwin' && app.isPackaged) removeOldBundle(appBundle());
+  if (!app.isPackaged) return;
+  if (process.platform === 'darwin') removeOldBundle(appBundle());
+  for (const p of cleanUpdateTemps(tmpdir())) console.log(`update cleanup: removed ${p}`);
 }
 
 let install: { kind: InstallKind; arch: string } | null = null;
@@ -218,6 +224,9 @@ export async function installUpdate(wc: WebContents): Promise<UpdateResult> {
       stage('install');
       try {
         const at = await swapAppFromDmg({ dmg: dest, appPath: appBundle(), home: homedir(), onLog: log });
+        // The new app is in place: the DMG in Downloads is no longer needed.
+        // It stays when the swap fails, for the user to drag the app by hand.
+        try { rmSync(dest, { force: true }); } catch { /* leave it */ }
         const moved = at !== appBundle();
         if (moved) relaunchExe = join(at, 'Contents', 'MacOS', app.getPath('exe').split('/').pop()!);
         return { ok: true, restart: true, message: moved
@@ -233,7 +242,7 @@ export async function installUpdate(wc: WebContents): Promise<UpdateResult> {
       }
     }
     if (o.kind === 'windows') {
-      const dest = join(mkdtempSync(join(tmpdir(), 'roxora-imager-update-')), asset.name);
+      const dest = join(mkdtempSync(join(tmpdir(), UPDATE_TMP_PREFIX)), asset.name);
       stage('download');
       await downloadVerified({ ...d, dest });
       const err = await shell.openPath(dest);
@@ -247,7 +256,7 @@ export async function installUpdate(wc: WebContents): Promise<UpdateResult> {
       await replaceAppImage(current, d);
       return { ok: true, restart: true, message: `Roxora Imager ${version} is now at ${current}. Restart to use it.` };
     }
-    const dest = join(mkdtempSync(join(tmpdir(), 'roxora-imager-update-')), asset.name);
+    const dest = join(mkdtempSync(join(tmpdir(), UPDATE_TMP_PREFIX)), asset.name);
     await downloadVerified({ ...d, dest });
     const cmd = packageInstallCommand(o.kind, dest, programExists);
     if (!cmd) return { ok: false, reason: `No package manager was found to install ${asset.name}. It is downloaded and checked, at ${dest}.` };
