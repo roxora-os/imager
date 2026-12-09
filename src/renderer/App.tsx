@@ -812,6 +812,8 @@ function DestinationStep(p: {
 
         {p.method === 'maskrom' && mb && (
           <>
+            {/* First, where it is seen without scrolling: whether the board is there yet. */}
+            {!WEB && <MaskromLive board={p.boardName} soc={mb.soc} />}
             <FormGroup role="radiogroup" fieldId="storage" label={t('Storage')} isStack>
               {mb.storages.map((s) => (
                 <Radio key={s} id={`storage-${s}`} name="storage" isChecked={p.storage === s} onChange={() => p.setStorage(s)}
@@ -868,13 +870,10 @@ function DestinationStep(p: {
               {p.spiProblem && <Alert variant="danger" isInline isPlain title={msg(p.spiProblem)} />}
             </FormGroup>
             <FormGroup fieldId="connect" label={t('Connect the board in Maskrom mode')}>
-              <Stack hasGutter>
-                {!WEB && <MaskromLive board={p.boardName} soc={mb.soc} />}
-                <Content id="connect">
-                  <ConnectSteps mb={mb} />
-                  <DriversNote />
-                </Content>
-              </Stack>
+              <Content id="connect">
+                <ConnectSteps mb={mb} />
+                <DriversNote />
+              </Content>
             </FormGroup>
           </>
         )}

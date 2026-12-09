@@ -17,6 +17,9 @@
   "net::ERR_...", with the code kept. While a write runs, one line says to
   keep the board or drive connected and the window open. From Maskrom
   Studio.
+- Destination, Maskrom: the line that says whether a board in Maskrom mode
+  is connected is now at the top of the Maskrom part, seen without
+  scrolling, instead of under the storage and file choices.
 
 ## 0.2.1
 
