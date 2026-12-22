@@ -1,0 +1,22 @@
+{
+  "repository": "gahingwoo/maskrom-studio",
+  "branch": "win-rockusb",
+  "commit": "0b0d40bbb7a6c50ebbdbb9cf4a9db41c34eb6a03",
+  "files": {
+    "src/rockusb/frames.ts": [],
+    "src/rockusb/transport.ts": [],
+    "src/rockusb/protocol.ts": [],
+    "src/rockusb/runner.ts": [],
+    "src/rockusb/factory.ts": [["from '../woa/gpt'", "from './crc32'"]],
+    "src/main/rockusb-helper.ts": [],
+    "src/main/pnp-rockchip.ts": [],
+    "src/helper/windows/rockusb-core.h": [],
+    "src/helper/windows/rockusb-helper.cpp": [],
+    "scripts/rockusb-helper-check.mjs": [],
+    "test/fake-rockusb.ts": [],
+    "test/fake-rockusb-process.ts": [],
+    "test/pnp-rockchip.test.ts": [],
+    "test/rockusb-helper.test.ts": [["from '../src/woa/pieces'", "from '../src/maskrom/rkfw'"]],
+    "test/update-fixture.ts": [["from '../src/woa/rkfw'", "from '../src/maskrom/rkfw'"]]
+  }
+}
