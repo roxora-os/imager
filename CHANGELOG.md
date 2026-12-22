@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.3
 
 - Windows: writing over Maskrom is off for now, in the app and in the web
   version; use Linux or macOS. On the Windows PCs tried the board was
