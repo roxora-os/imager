@@ -344,6 +344,10 @@ jobs:
           (cd node_modules/electron-winstaller && node ./script/select-7z-arch.js)
       - name: Writer (Node.js packed with pkg, as Etcher's etcher-util)
         run: npm run writer
+      # Off for users (docs/rockusb.md). Rockchip's driver has no arm64 version, so neither has the helper.
+      - name: USB helper for Rockchip's Rockusb driver
+        if: matrix.arch == 'x64'
+        run: npm run rockusb && node scripts/rockusb-helper-check.mjs
       - uses: actions/download-artifact@v4
         with:
           name: rkdeveloptool-wasm
@@ -359,6 +363,8 @@ jobs:
         run: npx electron-builder --win nsis zip --${{ matrix.arch }} --publish never
       - name: Icon and no firmware blobs in the app
         run: node scripts/check-package.mjs dist/${{ matrix.unpacked }}
+      - name: Not a test build (rockusb-app.yml)
+        run: test -z "$(find dist build-res -name TEST-BUILD)"
       - name: Every native binary in the package is for ${{ matrix.arch }}
         run: node scripts/check-native-arch.mjs dist/${{ matrix.unpacked }} ${{ matrix.arch }}
       - name: Name the zip

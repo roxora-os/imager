@@ -216,6 +216,8 @@ entries are marked as samples and cannot be written.
 npm test                                   # catalog, targets, local image files, saving as a file, SPI file checks, Maskrom through the WASM, download proxy
 node scripts/electron-maskrom-e2e.mjs      # Maskrom path inside Electron
 node scripts/electron-maskrom-off-e2e.mjs  # Maskrom writes off on Windows, desktop and web (needs both builds)
+node scripts/electron-rockusb-e2e.mjs      # the way through Rockchip's Windows driver, simulated (docs/rockusb.md)
+node scripts/check-shared.mjs              # the files shared with Maskrom Studio against its pinned commit
 node test/e2e/sd-loop.mjs                  # SD write to a loop device (Linux, sudo)
 node test/e2e/sd-ramdisk-mac.mjs           # SD write through authopen to a RAM disk (macOS, sudo; changes the authorization database, meant for CI)
 node --test test/webflash/*.test.js        # modules copied from edk2-webflash

@@ -92,8 +92,12 @@ export function checkedRunner(r: Runner, pid: number): CheckedRunner {
 /** `partly`: something was written before the job failed. */
 export type JobOutcome = (FlashResult | RegionResult) & { partly?: true };
 
-/** The result of a job as the page gets it. `size`: the bytes of a whole image. */
-export function jobOutcome(r: FlashResult | RegionResult, run: CheckedRunner, o: { size: number }): JobOutcome {
+/**
+ * The result of a job as the page gets it. `size`: the bytes of a whole image. `strict`: over Rockchip's
+ * Windows driver a sample past the first 32 MiB that is wrong or cannot be read fails the job; 0xCC filler is
+ * "not known" there too.
+ */
+export function jobOutcome(r: FlashResult | RegionResult, run: Pick<CheckedRunner, 'wrote' | 'fault'>, o: { size: number; strict?: boolean }): JobOutcome {
   const started = run.wrote();
   const fault = run.fault();
   let out: FlashResult | RegionResult = r;
@@ -102,6 +106,9 @@ export function jobOutcome(r: FlashResult | RegionResult, run: CheckedRunner, o:
   } else if (r.ok && 'verified' in r && r.verified === 'partial' && r.verifiedBytes < Math.min(o.size, TRUSTED_READ_BYTES)) {
     // The loaders that return filler do so from 32 MiB on. Filler before that is what the storage holds.
     out = { ok: false, reason: `Only the first ${r.verifiedBytes} bytes read back as written.` };
+  } else if (o.strict && r.ok && 'checks' in r && r.checks.unsure > 0) {
+    const n = r.checks.matched + r.checks.filler + r.checks.unsure;
+    out = { ok: false, written: r.written, reason: `${r.checks.unsure} of ${n} samples do not read back as written.` };
   } else if (!r.ok && !started && (r.reason === BOARD_GONE || /^(Writing|Clearing) .*failed \(rkdeveloptool exit -?\d+\)\.$/.test(r.reason))) {
     out = { ...r, reason: `${r.reason} Nothing was written.` };
   }

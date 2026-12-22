@@ -2,7 +2,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { ImagerApi, JobProgress } from '../shared/ipc';
 
-const info = ipcRenderer.sendSync('app:info') as { platform: string; version: string; devSample: boolean; dataDir: string };
+const info = ipcRenderer.sendSync('app:info') as { platform: string; version: string; devSample: boolean; dataDir: string; rockusb?: { blockSectors: number } };
 
 const api: ImagerApi = {
   ...info,
@@ -26,6 +26,7 @@ const api: ImagerApi = {
   pickMaskromFile: () => ipcRenderer.invoke('maskrom:pick'),
   pickUpdateImage: () => ipcRenderer.invoke('maskrom:pick-update'),
   getLoader: (name) => ipcRenderer.invoke('maskrom:loader', name),
+  maskromPnp: () => ipcRenderer.invoke('maskrom:pnp'),
   releaseMaskrom: (token) => ipcRenderer.invoke('maskrom:release', token),
   keepSpiBackup: (board, data) => ipcRenderer.invoke('maskrom:keep-spi', board, data),
   onUsbChoice: (cb) => {
@@ -64,5 +65,12 @@ const api: ImagerApi = {
   setTheme: (t) => ipcRenderer.send('theme', t),
   setBusy: (ask) => ipcRenderer.send('app:busy', ask),
 };
+
+// The page hands over one end of the Maskrom worker's channel; a port cannot go through window.imager.
+window.addEventListener('message', (e) => {
+  if (e.source === window && (e.data as { type?: string } | null)?.type === 'maskrom-rockusb' && e.ports.length === 1) {
+    ipcRenderer.postMessage('maskrom:rockusb', null, [...e.ports]);
+  }
+});
 
 contextBridge.exposeInMainWorld('imager', api);

@@ -1,0 +1,95 @@
+name: Rockusb helper and test app (Windows x64)
+
+# Builds the USB helper for Rockchip's Rockusb driver, runs it as far as it
+# goes without a board, and packs the app with it for a test on a real board:
+# an ordinary installer whose app has the test mode on (docs/rockusb.md). An
+# artifact of the run only: nothing here goes onto a release.
+on:
+  workflow_dispatch:
+  push:
+    branches: [win-rockusb]
+    paths:
+      - .github/workflows/rockusb-app.yml
+      - packaging/rockusb-app-test/**
+      - src/**
+      - scripts/build-rockusb.mjs
+      - scripts/rockusb-helper-check.mjs
+      - scripts/check-shared.mjs
+
+concurrency:
+  group: rockusb-app-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  wasm:
+    uses: ./.github/workflows/wasm.yml
+
+  app:
+    name: Test installer
+    needs: wasm
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the helper
+        run: |
+          g++ --version | head -1
+          node scripts/build-rockusb.mjs
+          objdump -p build-res/rockusb/rockusb-helper.exe | grep 'DLL Name'
+          ! objdump -p build-res/rockusb/rockusb-helper.exe | grep -iE 'DLL Name: (libstdc|libgcc|libwinpthread)'
+      - name: Run it without a board
+        run: node scripts/rockusb-helper-check.mjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Protocol and helper process tests on Windows
+        run: npx vitest run test/rockusb.test.ts test/rockusb-factory.test.ts test/rockusb-helper.test.ts test/maskrom-host.test.ts test/pnp-rockchip.test.ts
+      - run: npm run writer
+      - uses: actions/download-artifact@v4
+        with:
+          name: rkdeveloptool-wasm
+          path: vendor/rkdeveloptool-wasm
+      - run: npm run build
+        env:
+          NODE_ENV: production
+      - run: npm run icons
+      - run: node scripts/native-for-target.mjs x64
+      # This file turns the test mode on in the installed app (src/main/main.ts).
+      - run: echo "test build $GITHUB_SHA" > build-res/rockusb/TEST-BUILD
+      - run: npx electron-builder --win nsis --x64 --publish never
+      - name: The package has the helper, built for x64, and no firmware blob
+        run: |
+          test -f dist/win-unpacked/resources/rockusb/rockusb-helper.exe
+          test -f dist/win-unpacked/resources/rockusb/NOTICE.txt
+          test -f dist/win-unpacked/resources/rockusb/TEST-BUILD
+          node scripts/check-package.mjs dist/win-unpacked
+          node scripts/check-native-arch.mjs dist/win-unpacked x64
+      - name: The packaged app starts in the test mode
+        run: |
+          set +e
+          timeout 30 dist/win-unpacked/roxora-imager.exe > app.log 2>&1
+          rc=$?
+          cat app.log
+          [ "$rc" = 124 ] || { echo "FAIL: exited with $rc"; exit 1; }
+      - name: Pack the test
+        run: |
+          mkdir out
+          # Not a name the app's updater takes for a release (src/shared/update.ts pickAsset).
+          mv dist/*-setup.exe out/roxora-imager-TEST-rockusb-x64.exe
+          cp packaging/rockusb-app-test/*.txt out/
+          { echo "Roxora Imager $(node -p "require('./package.json').version"), test build"
+            echo "https://github.com/roxora-os/imager commit $GITHUB_SHA"; } > out/BUILD.txt
+          (cd out && sha256sum *.exe)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: roxora-imager-rockusb-test-windows-x64
+          path: out/
+          if-no-files-found: error

@@ -1,6 +1,7 @@
 // Maskrom writes are off on Windows, in the desktop app and in a browser.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hostPlatform, MASKROM_OFF, maskromOff } from '../src/shared/maskrom-host';
+import { MASKROM_BOARDS } from '../src/maskrom/boards';
 import { MESSAGES } from '../src/renderer/messages';
 import { startMaskrom } from '../src/renderer/maskrom-client';
 import { webApi } from '../src/web/api';
@@ -14,6 +15,13 @@ describe('Maskrom writes by system', () => {
   it('are off on Windows only', () => {
     expect(maskromOff('win32')).toBe(true);
     for (const p of ['linux', 'darwin', 'web']) expect(maskromOff(p), p).toBe(false);
+  });
+
+  it('the way through Rockchip\'s driver opens Windows only where the main process says so', () => {
+    expect(maskromOff('win32', true)).toBe(false);
+    expect(maskromOff('linux', true)).toBe(false);
+    // The test mode has no list of chips: every board here has the one it is tested on.
+    expect([...new Set(MASKROM_BOARDS.map((b) => b.soc))]).toEqual(['rk3576']);
   });
 
   it('a browser on Windows counts as Windows, on x64 and on Arm', () => {

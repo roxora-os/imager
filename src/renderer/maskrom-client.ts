@@ -16,7 +16,8 @@ export function startMaskrom(req: Omit<Extract<WorkerRequest, { type: 'start' }>
     backup?(data: Uint8Array): Promise<{ path: string } | { error: string }>;
   }): MaskromJob {
   // Every write over Maskrom starts here, in the desktop app and on the web.
-  if (maskromOff(hostPlatform(window.imager.platform, navigator))) {
+  const rockusb = window.imager.rockusb;
+  if (maskromOff(hostPlatform(window.imager.platform, navigator), !!rockusb)) {
     return { done: Promise.resolve({ ok: false, reason: MASKROM_OFF }), cancel() {} };
   }
   const w = new Worker('maskrom-worker.js', { type: 'module' });
@@ -37,11 +38,20 @@ export function startMaskrom(req: Omit<Extract<WorkerRequest, { type: 'start' }>
   w.onerror = (e) => { resolve({ ok: false, reason: 'The Maskrom writer stopped.', detail: e.message }); w.terminate(); };
   // Relative to the page: app://local/ in Electron, .../imager/ on the web.
   const at = (p: string) => new URL(p, document.baseURI).href;
+  // Windows: a port to the USB helper, which the main process runs for this job
+  // (main/rockusb-helper.ts) and which ends when the port closes, with the worker.
+  let port: MessagePort | null = null;
+  if (rockusb) {
+    const { port1, port2 } = new MessageChannel();
+    window.postMessage({ type: 'maskrom-rockusb' }, window.location.origin, [port2]);
+    port = port1;
+  }
   w.postMessage({
     type: 'start', ...req,
+    ...(rockusb && port ? { rockusb: { port, blockSectors: rockusb.blockSectors } } : {}),
     moduleUrl: at('wasm/rkdeveloptool.js'), wasmUrl: at('wasm/rkdeveloptool.wasm'),
     xzWasmUrl: at('resources/xzwasm/xzwasm.wasm'),
-  } satisfies WorkerRequest);
+  } satisfies WorkerRequest, port ? [port] : []);
   return {
     done,
     cancel() {

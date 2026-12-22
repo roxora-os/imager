@@ -7,6 +7,11 @@
 // in the main process, which then prepares no image for it and gives out no
 // loader. What does not use Maskrom (SD cards, USB drives, saved image files)
 // is not touched. As in Maskrom Studio's src/shared/maskrom-host.ts.
+//
+// There is a second way on x64 Windows, through Rockchip's own Rockusb
+// driver (src/rockusb), still under test: only a test build or
+// ROXORA_IMAGER_ROCKUSB_TEST=1 opens it (main/main.ts). Every board here has
+// an RK3576, the chip it is tested on.
 
 /** For the page (through messages.ts), the main process and the log. */
 export const MASKROM_OFF = 'Writing over Maskrom is not supported on Windows for now. Use Linux or macOS.';
@@ -21,5 +26,5 @@ export function hostPlatform(platform: string, browser: BrowserSystem | undefine
   return /^win|\bwindows\b/i.test(says) ? 'win32' : platform;
 }
 
-/** Whether writes over Maskrom are refused on this system. */
-export const maskromOff = (platform: string): boolean => platform === 'win32';
+/** Whether writes over Maskrom are refused on this system; `rockusb`: the way through Rockchip's driver is open (test mode). */
+export const maskromOff = (platform: string, rockusb = false): boolean => platform === 'win32' && !rockusb;

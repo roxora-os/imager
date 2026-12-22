@@ -4,7 +4,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, net, powerSaveBlocker, screen, session, shell, type WebContents } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { open } from 'node:fs/promises';
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { homedir, release as osRelease, type as osType, userInfo } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import * as drivelist from 'drivelist';
@@ -33,6 +33,9 @@ import { factsFrom, fullLog, issueUrl, type Who } from '../shared/report';
 import { keepSpiBackup } from './spi-backup';
 import { keepAwake } from './keep-awake';
 import { MASKROM_OFF, maskromOff } from '../shared/maskrom-host';
+import { runHelper as runRockusbHelper, type HelperCommand, type HelperRun } from './rockusb-helper';
+import { rockchipPnp } from './pnp-rockchip';
+import { DEFAULT_BLOCK, MAX_BLOCK_SECTORS } from '../rockusb/runner';
 
 registerScheme();
 
@@ -45,6 +48,14 @@ const HIDDEN = process.env.ROXORA_IMAGER_HIDDEN === '1';
 
 /** This system; for tests and screenshots (unpackaged builds only), another one. */
 const shownPlatform = (): string => (!app.isPackaged && process.env.ROXORA_IMAGER_SHOW_PLATFORM) || process.platform;
+
+// The way to a board through Rockchip's Rockusb driver, still under test (docs/rockusb.md): opened by the
+// variable, for developers, or in a test build: rockusb-app.yml puts this file into its installer, release.yml
+// never does. x64 Windows alone, also not the x64 app on an Arm computer: Rockchip has no arm64 driver.
+const ROCKUSB = shownPlatform() === 'win32' && (process.platform !== 'win32' || (process.arch === 'x64' && !app.runningUnderARM64Translation))
+  && (process.env.ROXORA_IMAGER_ROCKUSB_TEST === '1' || (app.isPackaged && existsSync(join(process.resourcesPath, 'rockusb', 'TEST-BUILD'))));
+/** Sectors per command; the test mode can try others. */
+const ROCKUSB_BLOCK = Math.min(MAX_BLOCK_SECTORS, Math.max(1, Math.floor(Number(process.env.ROXORA_IMAGER_ROCKUSB_BLOCK || DEFAULT_BLOCK)) || DEFAULT_BLOCK));
 
 const appDir = app.getAppPath();
 const resourcesDir = join(appDir, 'resources');
@@ -86,7 +97,8 @@ function createWindow() {
     width: Math.min(1100, area.width), height: Math.min(760, area.height),
     minWidth: Math.min(720, area.width), minHeight: Math.min(560, area.height),
     show: false,
-    title: 'Roxora Imager',
+    // A test build must not be taken for the released app.
+    title: ROCKUSB ? 'Roxora Imager TEST' : 'Roxora Imager',
     // The design icon (resources/icons/, from roxora-os/design) for the title
     // bar and task switcher on Linux and Windows; macOS uses the bundle's .icns.
     icon: join(resourcesDir, 'icons', 'png', 'roxora-imager-256.png'),
@@ -101,6 +113,8 @@ function createWindow() {
       ...(HIDDEN ? { offscreen: true } : {}),
     },
   });
+  // The page's own <title> has no TEST in it.
+  if (ROCKUSB) win.on('page-title-updated', (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https:\/\/(github\.com\/roxora-os\/|roxora-os\.github\.io\/)/.test(url)) shell.openExternal(url);
     return { action: 'deny' };
@@ -396,7 +410,7 @@ const temporary = new Set<string>();
 
 ipcMain.handle('maskrom:prepare', async (e, imageId: string, what: 'image' | 'spi' = 'image') => {
   // Before anything is downloaded.
-  if (maskromOff(shownPlatform())) return { error: MASKROM_OFF };
+  if (maskromOff(shownPlatform(), ROCKUSB)) return { error: MASKROM_OFF };
   const img = writableImage(imageId);
   if (!img || img.sample) return { error: 'This image is not from a published release and cannot be written.' };
   if (what === 'spi' && !img.spi) return { error: 'This release has no SPI bootloader for the board.' };
@@ -464,7 +478,7 @@ ipcMain.handle('maskrom:pick-update', async (e): Promise<UpdateImageFile | { err
 
 ipcMain.handle('maskrom:loader', async (_e, name: string) => {
   // No Maskrom write can start without the loader (shared/maskrom-host.ts).
-  if (maskromOff(shownPlatform())) return { error: MASKROM_OFF };
+  if (maskromOff(shownPlatform(), ROCKUSB)) return { error: MASKROM_OFF };
   try {
     await ensureLoader(loaderDir(), name, (url) => net.fetch(url));
     return { url: `${ORIGIN}/loader/${encodeURIComponent(name)}` };
@@ -472,6 +486,31 @@ ipcMain.handle('maskrom:loader', async (_e, name: string) => {
     return { error: String((err as Error).message ?? err) };
   }
 });
+
+// Windows: which driver the board is on. For tests (unpackaged builds only), a made-up answer.
+ipcMain.handle('maskrom:pnp', () => (!app.isPackaged && process.env.ROXORA_IMAGER_FAKE_PNP ? JSON.parse(process.env.ROXORA_IMAGER_FAKE_PNP) : rockchipPnp()));
+
+// Windows: the Maskrom worker's port to the USB helper, one helper per job (rockusb-helper.ts).
+const rockusbCommand = (): HelperCommand => {
+  const fake = !app.isPackaged ? process.env.ROXORA_IMAGER_ROCKUSB_HELPER : undefined; // tests: a JSON array, program and arguments
+  if (fake) { const [exec, ...args] = JSON.parse(fake) as string[]; return { exec, args, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }; }
+  return { exec: app.isPackaged ? join(process.resourcesPath, 'rockusb', 'rockusb-helper.exe') : join(appDir, 'build-res', 'rockusb', 'rockusb-helper.exe'), args: [] };
+};
+let rockusbRun: HelperRun | null = null;
+ipcMain.on('maskrom:rockusb', (e) => {
+  const port = e.ports[0];
+  if (!port) return;
+  if (!ROCKUSB || !(e.senderFrame?.url ?? '').startsWith(`${ORIGIN}/`)) { port.close(); return; }
+  // The worker of a job that was stopped may still be closing its port.
+  rockusbRun?.stop();
+  rockusbRun = runRockusbHelper(rockusbCommand(), {
+    post: (m) => port.postMessage(m),
+    onMessage: (cb) => { port.on('message', (x) => cb(x.data)); port.start(); },
+    onClose: (cb) => { port.on('close', cb); },
+    close: () => port.close(),
+  });
+});
+app.on('will-quit', () => rockusbRun?.stop());
 
 // The SPI NOR flash as it was before a write over Maskrom (spi-backup.ts).
 ipcMain.handle('maskrom:keep-spi', (_e, board: unknown, data: unknown) => keepSpiBackup(app.getPath('userData'), board, data));
@@ -554,7 +593,8 @@ ipcMain.handle('report:save-log', async (_e, f: unknown): Promise<{ path: string
 });
 
 ipcMain.on('app:info', (e) => {
-  e.returnValue = { platform: shownPlatform(), version: app.getVersion(), devSample: DEV_SAMPLE, dataDir: app.getPath('userData') };
+  e.returnValue = { platform: shownPlatform(), version: app.getVersion(), devSample: DEV_SAMPLE, dataDir: app.getPath('userData'),
+    ...(ROCKUSB ? { rockusb: { blockSectors: ROCKUSB_BLOCK } } : {}) };
 });
 ipcMain.on('theme', (_e, t: 'light' | 'dark') => { nativeTheme.themeSource = t; });
 /** A write is running: the words to ask with before the window closes, in the page's language (null: nothing runs). */

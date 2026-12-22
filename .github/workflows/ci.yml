@@ -50,6 +50,8 @@ jobs:
           exit 1
       - name: Shell scripts
         run: shellcheck -S warning install.sh packaging/*.sh scripts/*.sh
+      - name: The files shared with Maskrom Studio are as in the pinned commit
+        run: node scripts/check-shared.mjs
       - run: npm run typecheck
       - name: Unit tests (catalog, targets, both languages, Maskrom through the WASM against a pretend board)
         run: npm test
@@ -64,6 +66,8 @@ jobs:
         run: xvfb-run -a node scripts/electron-maskrom-e2e.mjs
       - name: Maskrom writes off on Windows, unchanged on Linux and macOS, desktop and web (platform name only)
         run: xvfb-run -a node scripts/electron-maskrom-off-e2e.mjs
+      - name: The Windows way to a board (Rockusb helper simulated), page to helper, inside Electron
+        run: xvfb-run -a node scripts/electron-rockusb-e2e.mjs
       - name: Scrolling and text selection inside Electron at small window sizes
         run: xvfb-run -a node scripts/electron-scroll-e2e.mjs
       - name: Screenshots

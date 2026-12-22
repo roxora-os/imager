@@ -229,6 +229,8 @@ describe('the file for this install', () => {
     expect(pickAsset(a, 'appimage', 'ia32')).toBeNull();
     expect(pickAsset([asset('SHA256SUMS')], 'deb', 'x64')).toBeNull();
     expect(pickAsset(undefined, 'deb', 'x64')).toBeNull();
+    // The test installer of rockusb-app.yml, wherever it may end up.
+    expect(pickAsset([asset('roxora-imager-TEST-rockusb-x64.exe')], 'windows', 'x64')).toBeNull();
   });
   it('has a checksum only in the form GitHub gives it', () => {
     expect(assetSha256(asset('x'))).toBe('a'.repeat(64));

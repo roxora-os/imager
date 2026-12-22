@@ -31,7 +31,7 @@ import { RKBIN_HOST } from '../maskrom/loaders';
 import { SPI_FLASH_FALLBACK, spiFileProblem } from '../maskrom/spi-check';
 import { BOARD_GONE, NO_BOARD, type Stage } from '../maskrom/sequence';
 import { startMaskrom, type MaskromJob } from './maskrom-client';
-import { MASKROM_PIDS, maskromStatus, ROCKCHIP_VID, type MaskromStatus, type SeenDevice } from '../shared/maskrom-detect';
+import { MASKROM_PIDS, maskromStatus, rockusbStatus, ROCKCHIP_VID, type MaskromStatus, type SeenDevice } from '../shared/maskrom-detect';
 import { hostPlatform, MASKROM_OFF, maskromOff } from '../shared/maskrom-host';
 import { readTheme, applyTheme, type Theme } from './theme';
 import { msg, t, useI18n } from './i18n';
@@ -47,7 +47,7 @@ const api = window.imager;
 // The web build writes over Maskrom only: a browser cannot open a disk.
 const WEB = api.platform === 'web';
 /** Writes over Maskrom are refused on this system (shared/maskrom-host.ts). */
-const OFF_HERE = maskromOff(hostPlatform(api.platform, navigator));
+const OFF_HERE = maskromOff(hostPlatform(api.platform, navigator), !!api.rockusb);
 // The web build is told at build time whether the desktop app has a release
 // yet (scripts/build-web.mjs); until then "desktop app" points at the install
 // notes, not at an empty releases page.
@@ -538,6 +538,15 @@ function MaskromOffNote() {
   );
 }
 
+/** Windows, test mode only: says that this way is a test. */
+function RockusbTestNote() {
+  return (
+    <Alert isInline id="maskrom-test" variant="info" title={t("Test: Maskrom through Rockchip's Rockusb driver")}>
+      {t('This way of writing is being tested on Windows. Follow the test steps and save the full log at the end.')}
+    </Alert>
+  );
+}
+
 function DriversNote() {
   if (WEB) {
     return (
@@ -556,6 +565,7 @@ function DriversNote() {
       </>
     );
   }
+  if (api.platform === 'win32') return <Content component="p">{t("Windows: the board uses Rockchip's Rockusb driver, installed with DriverAssistant, and RKDevTool is closed.")}</Content>;
   return <Content component="p">{t('macOS needs no driver.')}</Content>;
 }
 
@@ -572,6 +582,8 @@ function ConnectSteps({ mb, cable = true }: { mb: MaskromBoard; cable?: boolean 
 }
 
 async function lookForBoard(soc: string): Promise<MaskromStatus> {
+  // Windows: the board is ready on Rockchip's own driver, which WebUSB cannot see (main/pnp-rockchip.ts).
+  if (api.rockusb) return rockusbStatus((await api.maskromPnp?.()) ?? [], soc);
   if (!navigator.usb) return { kind: 'none' };
   const list = ((await navigator.usb.getDevices()) as SeenDevice[]).filter((d) => d.vendorId === ROCKCHIP_VID);
   return maskromStatus(list.map((d) => ({ vendorId: d.vendorId, productId: d.productId })), soc);
@@ -612,10 +624,14 @@ function MaskromLive({ board, soc }: { board: string; soc: string }) {
   return (
     <Alert isInline id="maskrom-live" variant={s.kind === 'ready' ? 'success' : s.kind === 'none' ? 'info' : 'warning'}
       title={s.kind === 'ready' ? t('An {chip} board in Maskrom mode is connected', { chip })
+        : s.kind === 'no-driver' ? t('A board is connected, but Windows has no driver for it')
+        : s.kind === 'wrong-driver' ? t("A board is connected, but on the {service} driver, not on Rockchip's Rockusb driver", { service: s.service })
         : s.kind === 'other-soc' ? t('A Rockchip device that is not an {chip} in Maskrom mode is connected (USB ID {pid})', { chip, pid: s.pid })
         : s.kind === 'several' ? t('{n} Rockchip devices are connected; connect only the board you want to write', { n: s.count })
         : t('No board in Maskrom mode yet')}>
       {s.kind === 'ready' ? t('Every {chip} board answers with the same USB IDs, so check that it is the {board}.', { chip, board })
+        : s.kind === 'no-driver' ? t("Install Rockchip's driver with DriverAssistant (DriverInstall.exe), then unplug the board's USB cable and connect it again.")
+        : s.kind === 'wrong-driver' ? t("Go back to Rockchip's driver: in Device Manager, uninstall the board's device and tick the box that also deletes the driver, then install DriverAssistant and connect the board again.")
         : s.kind === 'none' ? t('This updates by itself. You can also go on and connect the board later.') : null}
     </Alert>
   );
@@ -792,6 +808,7 @@ function DestinationStep(p: {
 
         {p.method === 'maskrom' && mb && !OFF_HERE && (
           <>
+            {api.rockusb && <RockusbTestNote />}
             {/* First, where it is seen without scrolling: whether the board is there yet. */}
             {!WEB && <MaskromLive board={p.boardName} soc={mb.soc} />}
             <FormGroup role="radiogroup" fieldId="storage" label={t('Storage')} isStack>
@@ -948,6 +965,7 @@ function RunView({ run, onCancel, onDone, onRetry, onBack, facts, reconnect }: {
               <ul>
                 <li>{t('The board is in Maskrom mode. A board that starts its system or shows a picture is not: disconnect its power and do the steps again.')}</li>
                 <li>{t(run.board.mb.cable)} {t('Try another USB port of this computer, not a hub.')}</li>
+                {api.platform === 'win32' && <li>{t("Windows: the board uses Rockchip's Rockusb driver, installed with DriverAssistant, and RKDevTool is closed.")}</li>}
                 {api.platform === 'linux' && <li>{t('Linux: the udev rule is in place. The .deb and .rpm packages add it; with the AppImage, the Destination step shows it.')}</li>}
                 <li>{t('Only this board is connected over USB, no other Rockchip device.')}</li>
               </ul>

@@ -10,6 +10,9 @@ import { createRunner } from './runner';
 import { flash, flashRegions, TRUSTED_READ_BYTES, type FlashPlan, type Stage } from './sequence';
 import { checkedRunner, jobOutcome, type JobOutcome } from './checked-runner';
 import { planUpdateRegions, readUpdateImage } from './rkfw';
+import { isSparse, sparseSources } from '../rockusb/factory';
+import { createRockusbRunner } from '../rockusb/runner';
+import { HelperTransport, portExchange } from '../rockusb/transport';
 import type { ByteSource } from './rkcore';
 import { rawSource, xzSource } from './file-source';
 import { detectFormat, hasSpecialMagic } from '../web/webflash/image-source.js';
@@ -45,6 +48,8 @@ export type WorkerRequest =
   | { type: 'start'; moduleUrl: string; wasmUrl: string; loaderUrl: string;
       /** The USB product ID of the chosen board's chip: no other board is touched. */
       pid: number;
+      /** Windows: the port to the USB helper, used in place of the WASM rkdeveloptool. */
+      rockusb?: { port: MessagePort; blockSectors: number };
       /** Electron: the prepared file, served by the main process. */
       fileUrl?: string;
       /** Web: the file the user picked (.img or .img.xz), read here. */
@@ -123,12 +128,17 @@ self.addEventListener('message', async (ev: MessageEvent<WorkerRequest>) => {
   if (m.type === 'backup-saved') { backupSaved?.(m.result); backupSaved = null; return; }
   if (m.type !== 'start') return;
   try {
-    const imported = await import(/* @vite-ignore */ m.moduleUrl);
-    const factory = imported.default ?? imported.createRKDevelopToolModule;
-    const runner = checkedRunner(await createRunner(factory, {
-      log: (line) => post({ type: 'log', line }),
-      locateFile: (p) => (p.endsWith('.wasm') ? m.wasmUrl : p),
-    }), m.pid);
+    const log = (line: string) => post({ type: 'log', line });
+    const wasmRunner = async () => {
+      const imported = await import(/* @vite-ignore */ m.moduleUrl);
+      const factory = imported.default ?? imported.createRKDevelopToolModule;
+      return checkedRunner(await createRunner(factory, { log, locateFile: (p) => (p.endsWith('.wasm') ? m.wasmUrl : p) }), m.pid);
+    };
+    // Both know the chosen board, whether something was written, and why nothing more may run.
+    const runner = m.rockusb
+      ? createRockusbRunner(new HelperTransport(portExchange(m.rockusb.port, log)), { log, pid: m.pid, blockSectors: m.rockusb.blockSectors })
+      : await wasmRunner();
+    const strict = !!m.rockusb;
     const loader = new Uint8Array(await (await fetch(m.loaderUrl)).arrayBuffer());
     let lastPct = -1;
     const hooks = {
@@ -150,13 +160,16 @@ self.addEventListener('message', async (ev: MessageEvent<WorkerRequest>) => {
           const r = planUpdateRegions(file, pkg, capacity);
           if ('stop' in r) return r;
           // As RKDevTool's "Upgrade Firmware": the partition table from parameter.txt, then the loader, then the partitions.
-          return { regions: r.regions, before: [
+          // Over the Windows driver a sparse partition is written unpacked, so that it can be compared like the others.
+          const regions = !m.rockusb ? r.regions : r.regions.flatMap((g) => (isSparse(g.source)
+            ? sparseSources(g.source).map((x) => ({ lba: g.lba + x.sector, source: x.source, label: g.label })) : [g]));
+          return { regions, before: [
             { what: 'Writing the partition table', files: [{ name: 'parameter.txt', data: r.parameter }], args: ([f]) => ['gpt', f] },
             { what: 'Writing the boot loader', files: [{ name: 'MiniLoaderAll.bin', data: r.loader }], args: ([f]) => ['ul', f] },
           ] };
         },
       }, hooks);
-      post({ type: 'result', result: jobOutcome(result, runner, { size: m.size }) });
+      post({ type: 'result', result: jobOutcome(result, runner, { size: m.size, strict }) });
       return;
     }
     const source = m.file ? await pickedFileSource(m.file, m.xzWasmUrl!) : xhrSource(m.fileUrl!, m.size);
@@ -173,7 +186,7 @@ self.addEventListener('message', async (ev: MessageEvent<WorkerRequest>) => {
       } : {} } : {}),
     };
     const result = await flash(runner, plan, hooks);
-    post({ type: 'result', result: jobOutcome(result, runner, { size: source.size }) });
+    post({ type: 'result', result: jobOutcome(result, runner, { size: source.size, strict }) });
   } catch (e) {
     post({ type: 'result', result: { ok: false, reason: 'The Maskrom writer could not start.', detail: String((e as Error)?.message ?? e) } });
   }

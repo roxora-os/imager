@@ -19,7 +19,8 @@
     "shots": "node scripts/shots.mjs dev/shots",
     "writer": "node scripts/build-writer.mjs",
     "build:web": "node scripts/build-web.mjs",
-    "test:webflash": "node --test test/webflash/*.test.js"
+    "test:webflash": "node --test test/webflash/*.test.js",
+    "rockusb": "node scripts/build-rockusb.mjs"
   },
   "dependencies": {
     "@balena/sudo-prompt": "9.2.1-workaround-windows-amperstand-in-username-0849e215b947987a643fe5763902aea201255534",
@@ -93,7 +94,13 @@
         "nsis",
         "zip"
       ],
-      "icon": "build-res/icon.ico"
+      "icon": "build-res/icon.ico",
+      "extraResources": [
+        {
+          "from": "build-res/rockusb",
+          "to": "rockusb"
+        }
+      ]
     },
     "nsis": {
       "oneClick": false,

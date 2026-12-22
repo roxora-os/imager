@@ -263,6 +263,13 @@ class FakeUsbDevice {
         this.csw(tag, this.board.opts.readStatus ?? 0);
         break;
       }
+      case 0xaa: // READ_CAPABILITY: takes the newer loader block
+        this.inQueue.push(Uint8Array.of(0, 1, 0, 0, 0, 0, 0, 0));
+        this.csw(tag);
+        break;
+      case 0x25: // ERASE_LBA
+        this.csw(tag);
+        break;
       case 0xff: // DEVICE_RESET
         this.board.resets++;
         this.csw(tag);

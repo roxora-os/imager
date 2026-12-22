@@ -5,6 +5,7 @@ import type { UpdateCheck, UpdateResult } from './update';
 import type { Channel } from './channel';
 import type { UpdateSummary } from '../maskrom/rkfw';
 import type { CacheInfo, ClearResult } from '../main/cache';
+import type { PnpDevice } from './maskrom-detect';
 
 export type CatalogResult =
   | { state: 'ok'; images: CatalogImage[]; problems: string[]; sample: boolean }
@@ -144,6 +145,10 @@ export interface ImagerApi {
    * write over Maskrom, in a folder of its own; returns the folder.
    */
   keepSpiBackup?(board: string, data: Uint8Array): Promise<{ path: string } | { error: string }>;
+  /** Windows x64, test mode only: boards are reached through Rockchip's Rockusb driver (src/rockusb). */
+  rockusb?: { blockSectors: number };
+  /** Desktop only: on Windows the Rockchip USB devices with their drivers, else none. */
+  maskromPnp?(): Promise<PnpDevice[]>;
   onUsbChoice(cb: (choices: { deviceId: string; productName?: string; productId: number }[]) => void): () => void;
   answerUsbChoice(deviceId: string): void;
   getSettings(): Promise<{ updateCheck: boolean; appChannel?: Channel; resetAfterMaskrom: boolean }>;
