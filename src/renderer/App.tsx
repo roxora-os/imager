@@ -1891,6 +1891,25 @@ export function App() {
     return () => window.removeEventListener('beforeunload', ask);
   }, [running]);
 
+  // The computer must not go to sleep in the middle of a write; the desktop app sees to that in main.ts (setBusy).
+  useEffect(() => {
+    if (!WEB || !running) return undefined;
+    let lock: WakeLockSentinel | null = null;
+    let over = false;
+    // The browser drops the lock when the page is hidden, so it is asked for again.
+    const take = () => {
+      if (document.visibilityState !== 'visible') return;
+      navigator.wakeLock?.request('screen').then((l) => { if (over) l.release().catch(() => {}); else lock = l; }, () => {});
+    };
+    take();
+    document.addEventListener('visibilitychange', take);
+    return () => {
+      over = true;
+      document.removeEventListener('visibilitychange', take);
+      lock?.release().catch(() => {});
+    };
+  }, [running]);
+
   const finishRun = () => { setRun(null); setDevice(null); setSaveTarget(null); };
 
   // Notices about the whole app sit under the first step's title. The ones

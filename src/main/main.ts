@@ -1,7 +1,7 @@
 // The Electron main process: the window, the app:// protocol, WebUSB access
 // for the Maskrom worker, and everything that touches disks or the network.
 
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, net, screen, session, shell, type WebContents } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, net, powerSaveBlocker, screen, session, shell, type WebContents } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { open } from 'node:fs/promises';
 import { writeFileSync } from 'node:fs';
@@ -31,6 +31,7 @@ import { afterUpdateCleanup, cancelUpdate, checkForUpdate, installUpdate, restar
 import { installUsbHandlers, ROCKCHIP_VID, type UsbChoice } from './usb';
 import { factsFrom, fullLog, issueUrl, type Who } from '../shared/report';
 import { keepSpiBackup } from './spi-backup';
+import { keepAwake } from './keep-awake';
 import { MASKROM_OFF, maskromOff } from '../shared/maskrom-host';
 
 registerScheme();
@@ -558,10 +559,12 @@ ipcMain.on('app:info', (e) => {
 ipcMain.on('theme', (_e, t: 'light' | 'dark') => { nativeTheme.themeSource = t; });
 /** A write is running: the words to ask with before the window closes, in the page's language (null: nothing runs). */
 let busy: { title: string; text: string; stay: string; leave: string } | null = null;
+const awake = keepAwake(powerSaveBlocker);
 ipcMain.on('app:busy', (_e, ask: unknown) => {
   const a = ask as Record<string, unknown> | null;
   busy = a && ['title', 'text', 'stay', 'leave'].every((k) => typeof a[k] === 'string')
     ? { title: String(a.title), text: String(a.text), stay: String(a.stay), leave: String(a.leave) } : null;
+  awake(busy !== null);
 });
 
 app.whenReady().then(() => {
