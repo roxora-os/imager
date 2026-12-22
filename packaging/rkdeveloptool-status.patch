@@ -1,0 +1,59 @@
+Only status 0 is success. rkdeveloptool takes every status but 1 for it, so
+also 2, a phase error: the command did not do what was asked. For the reads,
+writes, erases, the storage switch and the reset; roxora-os/imager.
+--- a/RKComm.cpp
++++ b/RKComm.cpp
+@@ -511,7 +511,7 @@
+ 	if( !UFI_CHECK_SIGN(cbw, csw) )
+ 		return ERR_CMD_NOTMATCH;
+ 
+-	if(csw.ucCSWStatus == 1)
++	if(csw.ucCSWStatus != 0)
+ 		return ERR_FAILED;
+ 
+ 	return ERR_SUCCESS;
+@@ -550,7 +550,7 @@
+ 		}
+ 	}
+ 
+-	if(csw.ucCSWStatus == 1)
++	if(csw.ucCSWStatus != 0)
+ 		return ERR_FAILED;
+ 
+ 	return ERR_SUCCESS;
+@@ -590,7 +590,7 @@
+ 		}
+ 	}
+ 
+-	if(csw.ucCSWStatus == 1)
++	if(csw.ucCSWStatus != 0)
+ 		return ERR_FAILED;
+ 
+ 	return ERR_SUCCESS;
+@@ -724,7 +724,7 @@
+ 	if( !UFI_CHECK_SIGN(cbw, csw) )
+ 		return ERR_CMD_NOTMATCH;
+ 
+-	if(csw.ucCSWStatus == 1)
++	if(csw.ucCSWStatus != 0)
+ 		return ERR_FAILED;
+ 
+ 	return ERR_SUCCESS;
+@@ -758,7 +758,7 @@
+ 	if( !UFI_CHECK_SIGN(cbw, csw) )
+ 		return ERR_CMD_NOTMATCH;
+ 
+-	if(csw.ucCSWStatus == 1)
++	if(csw.ucCSWStatus != 0)
+ 		return ERR_FAILED;
+ 
+ 	return ERR_SUCCESS;
+@@ -801,7 +801,7 @@
+ 	if( !UFI_CHECK_SIGN(cbw, csw) )
+ 		return ERR_CMD_NOTMATCH;
+ 
+-	if(csw.ucCSWStatus == 1)
++	if(csw.ucCSWStatus != 0)
+ 		return ERR_FAILED;
+ 
+ 	return ERR_SUCCESS;
