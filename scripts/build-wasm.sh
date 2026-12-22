@@ -28,6 +28,8 @@ mkdir -p rktool/ref
 curl -fsSL "https://github.com/libusb/libusb/releases/download/v$LIBUSB/libusb-$LIBUSB.tar.bz2" | tar -xj -C rktool/ref
 (cd "rktool/ref/libusb-$LIBUSB" && for p in ../../patches/libusb/*.patch; do patch -p1 < "$p"; done)
 (cd rktool/rkdeveloptool && for p in ../patches/rkdeveloptool/*.patch; do patch -p1 < "$p"; done)
+# Ours: a failed command must not pass for a good one.
+(cd rktool/rkdeveloptool && patch -p1 < "$ROOT/packaging/rkdeveloptool-status.patch")
 
 mkdir -p "rktool/ref/libusb-$LIBUSB/build-wasm"
 (

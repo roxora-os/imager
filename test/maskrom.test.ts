@@ -162,6 +162,18 @@ describe.skipIf(!haveWasm)('Maskrom flash through the WASM rkdeveloptool', () =>
     expect((res as { detail?: string }).detail).toMatch(/Writing failed/);
   });
 
+  it('takes no status but 0 for success (packaging/rkdeveloptool-status.patch)', async () => {
+    for (const status of [1, 2, 3]) {
+      const board = new FakeBoard({ storages: { 1: 64 * MiB }, defaultStorage: 1, writeStatus: status });
+      const { runner } = await setup(board);
+      const res = await flash(runner, plan(image, { verify: false }), hooks([]));
+      expect(res, `write status ${status}`).toMatchObject({ ok: false, reason: expect.stringMatching(/^Writing failed/) });
+      const other = new FakeBoard({ storages: { 1: 64 * MiB }, defaultStorage: 1, readStatus: status });
+      const r2 = await flash((await setup(other)).runner, plan(image), hooks([]));
+      expect(r2, `read status ${status}`).toMatchObject({ ok: false, reason: expect.stringMatching(/^Reading back failed/) });
+    }
+  });
+
   it('says so when no board is connected', async () => {
     const board = new FakeBoard({ storages: { 1: 64 * MiB }, defaultStorage: 1 });
     board.devices = [];

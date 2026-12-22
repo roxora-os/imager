@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Maskrom, every system: a command the board ends with a phase error counts
+  as failed. rkdeveloptool took it for success, so a failed write of an
+  update.img's partition table or loader could go unnoticed. (A whole image
+  is read back and compared, which would have shown it.)
+
 ## 0.2.3
 
 - Windows: writing over Maskrom is off for now, in the app and in the web

@@ -35,6 +35,9 @@ export interface FakeOptions {
   loaderAlreadyRunning?: boolean;
   /** The USB cable is pulled when the first write arrives: the device is gone from then on. */
   unplugOnWrite?: boolean;
+  /** The status every write (0x15), or every read (0x14), ends with; 2 is a phase error. */
+  writeStatus?: number;
+  readStatus?: number;
 }
 
 class Storage {
@@ -201,7 +204,7 @@ class FakeUsbDevice {
         this.csw(p.tag, 1);
       } else {
         st.write(p.addr * SECTOR, bytes);
-        this.csw(p.tag, 0);
+        this.csw(p.tag, this.board.opts.writeStatus ?? 0);
       }
       this.pending = null;
       return { status: 'ok', bytesWritten: bytes.length };
@@ -254,7 +257,7 @@ class FakeUsbDevice {
           for (let i = Math.max(0, fillerFrom - off); i < data.length; i++) data[i] = 0xcc;
         }
         this.inQueue.push(data);
-        this.csw(tag);
+        this.csw(tag, this.board.opts.readStatus ?? 0);
         break;
       }
       case 0xff: // DEVICE_RESET
