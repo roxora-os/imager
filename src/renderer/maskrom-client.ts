@@ -1,10 +1,11 @@
 // Runs one Maskrom write in a worker and reports back.
 import type { WorkerEvent, WorkerRequest } from '../maskrom/worker';
-import type { FlashResult, RegionResult, Stage } from '../maskrom/sequence';
+import type { JobOutcome } from '../maskrom/checked-runner';
+import type { Stage } from '../maskrom/sequence';
 import { hostPlatform, MASKROM_OFF, maskromOff } from '../shared/maskrom-host';
 
 export interface MaskromJob {
-  done: Promise<FlashResult | RegionResult>;
+  done: Promise<JobOutcome>;
   cancel(): void;
 }
 
@@ -19,8 +20,8 @@ export function startMaskrom(req: Omit<Extract<WorkerRequest, { type: 'start' }>
     return { done: Promise.resolve({ ok: false, reason: MASKROM_OFF }), cancel() {} };
   }
   const w = new Worker('maskrom-worker.js', { type: 'module' });
-  let resolve!: (r: FlashResult | RegionResult) => void;
-  const done = new Promise<FlashResult | RegionResult>((r) => { resolve = r; });
+  let resolve!: (r: JobOutcome) => void;
+  const done = new Promise<JobOutcome>((r) => { resolve = r; });
   w.onmessage = (e: MessageEvent<WorkerEvent>) => {
     const m = e.data;
     if (m.type === 'log') on.log(m.line);
