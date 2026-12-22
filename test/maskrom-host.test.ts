@@ -36,7 +36,7 @@ describe('Maskrom writes by system', () => {
     let workers = 0;
     vi.stubGlobal('Worker', class { constructor() { workers++; } });
     vi.stubGlobal('window', { imager: { platform: 'win32' } });
-    const job = startMaskrom({ loaderUrl: 'x', size: 1, sha256: null, storageCode: 1, storageLabel: 'eMMC', verify: true, resetAfter: true },
+    const job = startMaskrom({ loaderUrl: 'x', pid: 0x350e, size: 1, sha256: null, storageCode: 1, storageLabel: 'eMMC', verify: true, resetAfter: true },
       { log: () => {}, stage: () => {}, progress: () => {} });
     expect(await job.done).toEqual({ ok: false, reason: MASKROM_OFF });
     expect(workers).toBe(0);

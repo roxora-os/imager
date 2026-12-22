@@ -6,6 +6,15 @@
   as failed. rkdeveloptool took it for success, so a failed write of an
   update.img's partition table or loader could go unnoticed. (A whole image
   is read back and compared, which would have shown it.)
+- Maskrom, every system: only a board with the chosen board's chip is
+  written. Before, the page warned about another Rockchip chip but the
+  write could be started, and one whose loader ran already would have been
+  written. Before the first write the board is asked again: another board,
+  another storage or a second Rockchip device stops the job.
+- Maskrom, every system: a write that fails after it began says that the
+  storage may be only partly written and that the board may not start until
+  it is written again. Loader filler read back within the first 32 MiB
+  counts as a failed write, not as a partial check.
 
 ## 0.2.3
 

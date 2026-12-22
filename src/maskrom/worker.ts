@@ -7,7 +7,8 @@
 // app://local/file/<token> (see main/protocol.ts), a few MiB at a time.
 
 import { createRunner } from './runner';
-import { flash, flashRegions, TRUSTED_READ_BYTES, type FlashPlan, type FlashResult, type RegionResult, type Stage } from './sequence';
+import { flash, flashRegions, TRUSTED_READ_BYTES, type FlashPlan, type Stage } from './sequence';
+import { checkedRunner, jobOutcome, type JobOutcome } from './checked-runner';
 import { planUpdateRegions, readUpdateImage } from './rkfw';
 import type { ByteSource } from './rkcore';
 import { rawSource, xzSource } from './file-source';
@@ -42,6 +43,8 @@ async function pickedFileSource(file: File, xzWasmUrl: string): Promise<ByteSour
 
 export type WorkerRequest =
   | { type: 'start'; moduleUrl: string; wasmUrl: string; loaderUrl: string;
+      /** The USB product ID of the chosen board's chip: no other board is touched. */
+      pid: number;
       /** Electron: the prepared file, served by the main process. */
       fileUrl?: string;
       /** Web: the file the user picked (.img or .img.xz), read here. */
@@ -70,7 +73,7 @@ export type WorkerEvent =
   | { type: 'progress'; stage: Stage; percent: number }
   /** The SPI NOR flash as it was, for the page to save; answered with "backup-saved". */
   | { type: 'backup'; data: Uint8Array }
-  | { type: 'result'; result: FlashResult | RegionResult };
+  | { type: 'result'; result: JobOutcome };
 
 const post = (m: WorkerEvent, transfer: Transferable[] = []) => (self as unknown as DedicatedWorkerGlobalScope).postMessage(m, transfer);
 
@@ -122,10 +125,10 @@ self.addEventListener('message', async (ev: MessageEvent<WorkerRequest>) => {
   try {
     const imported = await import(/* @vite-ignore */ m.moduleUrl);
     const factory = imported.default ?? imported.createRKDevelopToolModule;
-    const runner = await createRunner(factory, {
+    const runner = checkedRunner(await createRunner(factory, {
       log: (line) => post({ type: 'log', line }),
       locateFile: (p) => (p.endsWith('.wasm') ? m.wasmUrl : p),
-    });
+    }), m.pid);
     const loader = new Uint8Array(await (await fetch(m.loaderUrl)).arrayBuffer());
     let lastPct = -1;
     const hooks = {
@@ -153,7 +156,7 @@ self.addEventListener('message', async (ev: MessageEvent<WorkerRequest>) => {
           ] };
         },
       }, hooks);
-      post({ type: 'result', result });
+      post({ type: 'result', result: jobOutcome(result, runner, { size: m.size }) });
       return;
     }
     const source = m.file ? await pickedFileSource(m.file, m.xzWasmUrl!) : xhrSource(m.fileUrl!, m.size);
@@ -170,7 +173,7 @@ self.addEventListener('message', async (ev: MessageEvent<WorkerRequest>) => {
       } : {} } : {}),
     };
     const result = await flash(runner, plan, hooks);
-    post({ type: 'result', result });
+    post({ type: 'result', result: jobOutcome(result, runner, { size: source.size }) });
   } catch (e) {
     post({ type: 'result', result: { ok: false, reason: 'The Maskrom writer could not start.', detail: String((e as Error)?.message ?? e) } });
   }

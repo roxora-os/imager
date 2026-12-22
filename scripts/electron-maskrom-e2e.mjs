@@ -49,7 +49,7 @@ try {
       };
       const o = location.origin;
       const go = (src) => w.postMessage({ type: 'start', moduleUrl: `${o}/wasm/rkdeveloptool.js`, wasmUrl: `${o}/wasm/rkdeveloptool.wasm`,
-        loaderUrl: loader.url, xzWasmUrl: `${o}/resources/xzwasm/xzwasm.wasm`, size, sha256: sha,
+        loaderUrl: loader.url, pid: 0x350e, xzWasmUrl: `${o}/resources/xzwasm/xzwasm.wasm`, size, sha256: sha,
         storageCode: 1, storageLabel: 'eMMC', verify: true, resetAfter: true, ...src });
       if (picked) {
         fetch(`${o}/file/xz`).then((r) => r.blob()).then((b) => go({ file: new File([b], 'image.img.xz') }));
@@ -94,7 +94,7 @@ try {
       };
       const o = location.origin;
       w.postMessage({ type: 'start', moduleUrl: `${o}/wasm/rkdeveloptool.js`, wasmUrl: `${o}/wasm/rkdeveloptool.wasm`,
-        loaderUrl: loader.url, xzWasmUrl: `${o}/resources/xzwasm/xzwasm.wasm`, size: data.length, sha256,
+        loaderUrl: loader.url, pid: 0x350e, xzWasmUrl: `${o}/resources/xzwasm/xzwasm.wasm`, size: data.length, sha256,
         storageCode: 9, storageLabel: 'SPI NOR flash', verify: true, resetAfter: true, spiNor: { keep: true },
         file: new File([data], 'bootloader.img') });
     });

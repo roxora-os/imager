@@ -180,7 +180,8 @@ Safety rules:
   file's own decompressed data.
 - A Maskrom write names the storage (eMMC or SPI NOR) and fails before
   writing anything if the board does not switch to it or the image does not
-  fit.
+  fit. Only a board with the USB ID of the chosen board's chip is touched,
+  and it is asked again just before the first write.
 - An `update.img` (`src/maskrom/rkfw.ts`, from Maskrom Studio) is read
   before anything is written: refused unless its header and its loader are
   for RK3576, unless every partition image fits the place its parameter.txt

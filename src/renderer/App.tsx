@@ -31,7 +31,7 @@ import { RKBIN_HOST } from '../maskrom/loaders';
 import { SPI_FLASH_FALLBACK, spiFileProblem } from '../maskrom/spi-check';
 import { BOARD_GONE, NO_BOARD, type Stage } from '../maskrom/sequence';
 import { startMaskrom, type MaskromJob } from './maskrom-client';
-import { maskromStatus, ROCKCHIP_VID, type MaskromStatus, type SeenDevice } from '../shared/maskrom-detect';
+import { MASKROM_PIDS, maskromStatus, ROCKCHIP_VID, type MaskromStatus, type SeenDevice } from '../shared/maskrom-detect';
 import { hostPlatform, MASKROM_OFF, maskromOff } from '../shared/maskrom-host';
 import { readTheme, applyTheme, type Theme } from './theme';
 import { msg, t, useI18n } from './i18n';
@@ -1770,7 +1770,7 @@ export function App() {
     setStage('loader', { percent: null, detail: undefined });
     const settingsNow = await api.getSettings();
     const job = startMaskrom({
-      loaderUrl: loader.url, size: prepared.size, sha256: prepared.sha256,
+      loaderUrl: loader.url, pid: MASKROM_PIDS[mb.soc], size: prepared.size, sha256: prepared.sha256,
       ...(prepared.file ? { file: prepared.file, reconnectTimeout: 180000 } : { fileUrl: prepared.url }),
       storageCode: st.code, storageLabel: st.label, verify: true, resetAfter: settingsNow.resetAfterMaskrom,
       ...(source === 'update' ? { updateImage: true } : {}),
@@ -1818,7 +1818,9 @@ export function App() {
     const gpt = 'clearedBackupGpt' in res && res.clearedBackupGpt ? t(' The old backup partition table at the end was cleared.') : '';
     const where = { name: prepared.name, storage: t(st.label) };
     finish(!res.ok
-      ? { ok: false, title: failText(res.reason), text: t('Check the connection and the output below.'), reason: res.reason,
+      ? { ok: false, title: failText(res.reason), reason: res.reason,
+        text: ('partly' in res && res.partly ? `${t('The {storage} may be only partly written: the board may not start until it is written again.', { storage: t(st.label) })} ` : '')
+          + t('Check the connection and the output below.'),
         ...(res.detail ? { detail: res.detail } : {}), ...(res.reason.startsWith(BOARD_GONE) ? { gone: true } : {}) }
       : res.verified === 'match'
         ? { ok: true, title: t('Written and verified'), text: t('{name} is on the {storage}. The read-back matches (SHA-256 {sha}).', { ...where, sha: res.sha256 }) + gpt + restarting }
