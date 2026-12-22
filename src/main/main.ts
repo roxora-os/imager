@@ -31,6 +31,7 @@ import { afterUpdateCleanup, cancelUpdate, checkForUpdate, installUpdate, restar
 import { installUsbHandlers, ROCKCHIP_VID, type UsbChoice } from './usb';
 import { factsFrom, fullLog, issueUrl, type Who } from '../shared/report';
 import { keepSpiBackup } from './spi-backup';
+import { MASKROM_OFF, maskromOff } from '../shared/maskrom-host';
 
 registerScheme();
 
@@ -40,6 +41,9 @@ registerScheme();
 const DEV_SAMPLE = process.argv.includes('--dev-sample') || process.env.ROXORA_IMAGER_SAMPLE === '1';
 // For screenshots and tests: do not show the window.
 const HIDDEN = process.env.ROXORA_IMAGER_HIDDEN === '1';
+
+/** This system; for tests and screenshots (unpackaged builds only), another one. */
+const shownPlatform = (): string => (!app.isPackaged && process.env.ROXORA_IMAGER_SHOW_PLATFORM) || process.platform;
 
 const appDir = app.getAppPath();
 const resourcesDir = join(appDir, 'resources');
@@ -97,7 +101,7 @@ function createWindow() {
     },
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https:\/\/(github\.com\/roxora-os\/|roxora-os\.github\.io\/|zadig\.akeo\.ie\/)/.test(url)) shell.openExternal(url);
+    if (/^https:\/\/(github\.com\/roxora-os\/|roxora-os\.github\.io\/)/.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(ORIGIN)) e.preventDefault(); });
@@ -390,6 +394,8 @@ async function prepare(wc: WebContents, path: string, name: string, expected: { 
 const temporary = new Set<string>();
 
 ipcMain.handle('maskrom:prepare', async (e, imageId: string, what: 'image' | 'spi' = 'image') => {
+  // Before anything is downloaded.
+  if (maskromOff(shownPlatform())) return { error: MASKROM_OFF };
   const img = writableImage(imageId);
   if (!img || img.sample) return { error: 'This image is not from a published release and cannot be written.' };
   if (what === 'spi' && !img.spi) return { error: 'This release has no SPI bootloader for the board.' };
@@ -456,6 +462,8 @@ ipcMain.handle('maskrom:pick-update', async (e): Promise<UpdateImageFile | { err
 });
 
 ipcMain.handle('maskrom:loader', async (_e, name: string) => {
+  // No Maskrom write can start without the loader (shared/maskrom-host.ts).
+  if (maskromOff(shownPlatform())) return { error: MASKROM_OFF };
   try {
     await ensureLoader(loaderDir(), name, (url) => net.fetch(url));
     return { url: `${ORIGIN}/loader/${encodeURIComponent(name)}` };
@@ -514,7 +522,7 @@ ipcMain.handle('clipboard:write', (_e, text: unknown) => {
   return true;
 });
 ipcMain.handle('open-external', (_e, url: string) => {
-  if (/^https:\/\/(github\.com\/roxora-os\/|roxora-os\.github\.io\/|zadig\.akeo\.ie\/)/.test(url)) return shell.openExternal(url);
+  if (/^https:\/\/(github\.com\/roxora-os\/|roxora-os\.github\.io\/)/.test(url)) return shell.openExternal(url);
 });
 
 // --- reporting a problem (shared/report.ts) ---
@@ -545,9 +553,7 @@ ipcMain.handle('report:save-log', async (_e, f: unknown): Promise<{ path: string
 });
 
 ipcMain.on('app:info', (e) => {
-  // Screenshots only (unpackaged builds): the page as another system shows it (the Windows driver steps).
-  const platform = (!app.isPackaged && process.env.ROXORA_IMAGER_SHOW_PLATFORM) || process.platform;
-  e.returnValue = { platform, version: app.getVersion(), devSample: DEV_SAMPLE, dataDir: app.getPath('userData') };
+  e.returnValue = { platform: shownPlatform(), version: app.getVersion(), devSample: DEV_SAMPLE, dataDir: app.getPath('userData') };
 });
 ipcMain.on('theme', (_e, t: 'light' | 'dark') => { nativeTheme.themeSource = t; });
 /** A write is running: the words to ask with before the window closes, in the page's language (null: nothing runs). */

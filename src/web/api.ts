@@ -17,6 +17,7 @@ import { downloadVerified, proxyBase, proxyUrl, releaseFile } from './proxy';
 import { buildLoader, isPinnedLoader, LOADERS } from '../maskrom/loaders';
 import { partitionedSize } from '../maskrom/spi-check';
 import { factsFrom, issueUrl } from '../shared/report';
+import { hostPlatform, MASKROM_OFF, maskromOff } from '../shared/maskrom-host';
 
 declare const __APP_VERSION__: string;
 declare const __BUILD_COMMIT__: string;
@@ -155,6 +156,8 @@ export async function fetchReleaseFile(
 // kept in the browser's Cache Storage so it is downloaded once.
 const loaderUrls = new Map<string, string>();
 async function webLoader(name: string): Promise<{ url: string } | { error: string }> {
+  // No Maskrom write can start without the loader (shared/maskrom-host.ts).
+  if (maskromOff(hostPlatform('web', navigator))) return { error: MASKROM_OFF };
   const pin = LOADERS[name];
   if (!pin) return { error: `No loader is known by the name ${name}.` };
   const known = loaderUrls.get(name);

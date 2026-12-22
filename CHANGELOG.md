@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Windows: writing over Maskrom is off for now, in the app and in the web
+  version; use Linux or macOS. On the Windows PCs tried the board was
+  found, but no data could be sent to it, and the cause is not known. SD
+  cards, USB drives and saving an image as a file work as before. The steps
+  for installing WinUSB with Zadig are gone; docs/install.md says how to go
+  back to Rockchip's driver.
+
 ## 0.2.2
 
 - Maskrom: each board has its own steps into Maskrom mode and names its

@@ -13,6 +13,7 @@ import { STORAGES } from '../src/maskrom/boards';
 import { MASKROM_BOARDS } from '../src/maskrom/boards';
 import { FLAVOR_NAMES } from '../src/shared/catalog';
 import { INTERNAL_WORDS } from '../src/shared/targets';
+import { MASKROM_OFF } from '../src/shared/maskrom-host';
 
 const app = readFileSync(join(__dirname, '..', 'src', 'renderer', 'App.tsx'), 'utf8');
 
@@ -69,7 +70,7 @@ describe('i18n', () => {
       ...MASKROM_BOARDS.flatMap((b) => [...(b.imageNote ? [b.imageNote] : []), ...b.maskromSteps,
         ...(b.maskromNote ? [b.maskromNote] : []), b.port, b.cable]),
       ...Object.values(FLAVOR_NAMES), ...Object.values(INTERNAL_WORDS),
-      'Stable', 'Prerelease', 'CI', 'System', 'Light', 'Dark', 'Ubuntu', 'Desktop', 'Kernel', 'Size',
+      MASKROM_OFF, 'Stable', 'Prerelease', 'CI', 'System', 'Light', 'Dark', 'Ubuntu', 'Desktop', 'Kernel', 'Size',
     ];
     expect(keys.filter((k) => !MESSAGES[k])).toEqual([]);
   });

@@ -39,17 +39,18 @@ the first time.
 
 The zip holds the same app without an installer.
 
-For Maskrom writing Windows needs the WinUSB driver for the board:
+Writing a board's storage over USB (Maskrom) is not supported on Windows for
+now, in the app and in the web version: use Linux or macOS for that. SD
+cards, USB drives and saving an image as a file work on Windows.
 
-1. Put the board in Maskrom mode and connect it (see the app's Destination
-   page; on Windows it lists these same steps there).
-2. Download Zadig from https://zadig.akeo.ie/ and run it.
-3. Choose the device whose USB ID starts with 2207 (Options, List All
-   Devices, if it is not shown), select **WinUSB** and click
-   **Install Driver**.
+If you replaced the board's driver with Zadig for an earlier version of this
+app and want Rockchip's driver back (for RKDevTool):
 
-This is needed once per computer. Whether the app could install the driver
-itself (with libwdi, which Zadig is built on) has not been tested yet.
+1. Connect the board in Maskrom mode.
+2. In Device Manager, right-click the board's device, choose **Uninstall
+   device** and tick the box that also deletes the driver.
+3. Run Rockchip's DriverAssistant and install the driver, then reconnect
+   the board.
 
 ## macOS
 

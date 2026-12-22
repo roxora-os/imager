@@ -140,7 +140,7 @@ for (const [w, h, tag] of [[1100, 760, 'd'], [720, 640, 'm']]) {
   }
 }
 
-// The Maskrom destination as Windows shows it: the WinUSB driver steps with Zadig.
+// The Destination step as Windows shows it: writes over Maskrom are off there.
 {
   const app = await electron.launch({ args: ['.', '--dev-sample'], env: { ...env, ROXORA_IMAGER_SHOW_PLATFORM: 'win32' } });
   const page = await app.firstWindow();
@@ -153,8 +153,7 @@ for (const [w, h, tag] of [[1100, 760, 'd'], [720, 640, 'm']]) {
   await page.press('.board-search input', 'Enter');
   await page.click('.pf-v6-c-wizard__footer button:has-text("Next")');
   await page.click('.pf-v6-c-wizard__footer button:has-text("Next")');
-  await page.click('label[for=method-maskrom]');
-  await page.locator('#zadig-steps').scrollIntoViewIfNeeded();
+  await page.waitForSelector('text=Writing over Maskrom is not supported on Windows for now.');
   await page.mouse.move(1, 1);
   await page.waitForTimeout(400);
   const b64 = await app.evaluate(async ({ BrowserWindow }) =>

@@ -32,6 +32,7 @@ import { SPI_FLASH_FALLBACK, spiFileProblem } from '../maskrom/spi-check';
 import { BOARD_GONE, NO_BOARD, type Stage } from '../maskrom/sequence';
 import { startMaskrom, type MaskromJob } from './maskrom-client';
 import { maskromStatus, ROCKCHIP_VID, type MaskromStatus, type SeenDevice } from '../shared/maskrom-detect';
+import { hostPlatform, MASKROM_OFF, maskromOff } from '../shared/maskrom-host';
 import { readTheme, applyTheme, type Theme } from './theme';
 import { msg, t, useI18n } from './i18n';
 import { LANG_NAMES, LANGS, type Lang } from '../shared/i18n';
@@ -45,6 +46,8 @@ declare global {
 const api = window.imager;
 // The web build writes over Maskrom only: a browser cannot open a disk.
 const WEB = api.platform === 'web';
+/** Writes over Maskrom are refused on this system (shared/maskrom-host.ts). */
+const OFF_HERE = maskromOff(hostPlatform(api.platform, navigator));
 // The web build is told at build time whether the desktop app has a release
 // yet (scripts/build-web.mjs); until then "desktop app" points at the install
 // notes, not at an empty releases page.
@@ -521,29 +524,26 @@ function ImageStep({ board, imageId, setImage, lp }: {
   );
 }
 
+/** In place of the Maskrom steps on a computer that cannot use them. */
+function MaskromOffNote() {
+  return (
+    <Alert isInline id="maskrom-off" variant="warning" title={t(MASKROM_OFF)}>
+      {WEB && (
+        <>
+          {t('To write an SD card or USB drive on Windows, use the')}{' '}
+          <Button variant="link" isInline component="a" href={DESKTOP_URL} target="_blank">{t('desktop app')}</Button>{t('.')}
+        </>
+      )}
+    </Alert>
+  );
+}
+
 function DriversNote() {
   if (WEB) {
     return (
       <Content component="p">
-        {t('On Windows the board needs the WinUSB driver: install it once with')}{' '}
-        <Button variant="link" isInline component="a" href="https://zadig.akeo.ie/" target="_blank">Zadig</Button>{' '}
-        {t('(the device with ID 2207, WinUSB, Install Driver). On Linux your user needs access to the device, for example through a udev rule for vendor 2207 with TAG+="uaccess". macOS needs nothing.')}
+        {t('On Linux your user needs access to the device, for example through a udev rule for vendor 2207 with TAG+="uaccess". macOS needs nothing.')}
       </Content>
-    );
-  }
-  if (api.platform === 'win32') {
-    // As steps, in the order they work: Zadig lists the board only while it is in Maskrom mode and connected, and may hide it.
-    return (
-      <>
-        <p>{t('On Windows the board needs the WinUSB driver, installed once per computer with Zadig:')}</p>
-        <ol id="zadig-steps">
-          <li>{t('Put the board in Maskrom mode and connect it, as above.')}</li>
-          <li>{t('Download Zadig and open it:')}{' '}
-            <Button variant="link" isInline component="a" href="https://zadig.akeo.ie/" target="_blank">zadig.akeo.ie</Button></li>
-          <li>{t('Choose the device whose USB ID starts with 2207. If the list does not show it, choose Options, then List All Devices.')}</li>
-          <li>{t('Select WinUSB and click Install Driver.')}</li>
-        </ol>
-      </>
     );
   }
   if (api.platform === 'linux') {
@@ -571,36 +571,18 @@ function ConnectSteps({ mb, cable = true }: { mb: MaskromBoard; cable?: boolean 
   );
 }
 
-type UsbLike = { vendorId: number; productId: number; opened?: boolean; open(): Promise<void>; close(): Promise<void> };
-/** Windows: could a device be opened once (WinUSB installed)? Asked once per device. */
-const usbOpens = new WeakMap<object, boolean>();
-
 async function lookForBoard(soc: string): Promise<MaskromStatus> {
   if (!navigator.usb) return { kind: 'none' };
-  const list = ((await navigator.usb.getDevices()) as UsbLike[]).filter((d) => d.vendorId === ROCKCHIP_VID);
-  const seen: SeenDevice[] = [];
-  for (const d of list) {
-    let opens: boolean | null = null;
-    if (api.platform === 'win32') {
-      if (!usbOpens.has(d)) {
-        let ok = true;
-        try { if (!d.opened) { await d.open(); await d.close(); } } catch { ok = false; }
-        usbOpens.set(d, ok);
-      }
-      opens = usbOpens.get(d) ?? null;
-    }
-    seen.push({ vendorId: d.vendorId, productId: d.productId, opens });
-  }
-  return maskromStatus(seen, soc);
+  const list = ((await navigator.usb.getDevices()) as SeenDevice[]).filter((d) => d.vendorId === ROCKCHIP_VID);
+  return maskromStatus(list.map((d) => ({ vendorId: d.vendorId, productId: d.productId })), soc);
 }
 
 /**
  * Is a board in Maskrom mode connected? From Maskrom Studio: asked through
  * WebUSB (main/usb.ts lets the app's pages see Rockchip devices) every
  * 1.5 s while it is shown and the window is visible, and at once when a
- * device comes or goes. On Windows a device seen for the first time is
- * opened once and closed again: if that fails, WinUSB is not installed for
- * it yet. Desktop only: a browser lists only devices the user picked.
+ * device comes or goes. Desktop only: a browser lists only devices the user
+ * picked.
  */
 function MaskromLive({ board, soc }: { board: string; soc: string }) {
   const [status, setStatus] = useState<MaskromStatus | null>(null);
@@ -630,12 +612,10 @@ function MaskromLive({ board, soc }: { board: string; soc: string }) {
   return (
     <Alert isInline id="maskrom-live" variant={s.kind === 'ready' ? 'success' : s.kind === 'none' ? 'info' : 'warning'}
       title={s.kind === 'ready' ? t('An {chip} board in Maskrom mode is connected', { chip })
-        : s.kind === 'no-driver' ? t('A board in Maskrom mode is connected, but Windows has no WinUSB driver for it')
         : s.kind === 'other-soc' ? t('A Rockchip device that is not an {chip} in Maskrom mode is connected (USB ID {pid})', { chip, pid: s.pid })
         : s.kind === 'several' ? t('{n} Rockchip devices are connected; connect only the board you want to write', { n: s.count })
         : t('No board in Maskrom mode yet')}>
       {s.kind === 'ready' ? t('Every {chip} board answers with the same USB IDs, so check that it is the {board}.', { chip, board })
-        : s.kind === 'no-driver' ? t('Install WinUSB with Zadig as below, then this turns green.')
         : s.kind === 'none' ? t('This updates by itself. You can also go on and connect the board later.') : null}
     </Alert>
   );
@@ -729,20 +709,20 @@ function DestinationStep(p: {
       {t('A browser cannot write an SD card or USB drive in this computer; for that use the')}{' '}
       <Button variant="link" isInline component="a" href={DESKTOP_URL} target="_blank">{t('Roxora Imager desktop app')}</Button>{' '}{t('or')}{' '}
       <Button variant="link" isInline component="a" href={RPI_IMAGER_URL} target="_blank">Raspberry Pi Imager</Button>{t('.')}
-      {' '}{mb ? `${t('Here the {board} is written over USB in Maskrom mode.', { board: p.boardName })} ${loaderNote()}` : t('Maskrom writing is not set up for {board}.', { board: p.boardName })}
+      {!OFF_HERE && ' '}{OFF_HERE ? null : mb ? `${t('Here the {board} is written over USB in Maskrom mode.', { board: p.boardName })} ${loaderNote()}` : t('Maskrom writing is not set up for {board}.', { board: p.boardName })}
     </>
   ) : undefined;
   return (
-    <StepPage title={t('Destination')} lead={lead} notices={byHand || undefined}>
+    <StepPage title={t('Destination')} lead={lead} notices={WEB && OFF_HERE ? <MaskromOffNote /> : byHand || undefined}>
       <Form className="destination" onSubmit={(e) => e.preventDefault()}>
         {!WEB && (
           <FormGroup role="radiogroup" fieldId="method" label={t('Write to')} isStack>
             <Radio id="method-sd" name="method" isChecked={p.method === 'sd'} onChange={() => p.setMethod('sd')}
               label={t('SD card or USB drive')} description={t('Write the image to a card or stick in this computer, then boot the board from it.')} />
             <Radio id="method-maskrom" name="method" isChecked={p.method === 'maskrom'} onChange={() => p.setMethod('maskrom')}
-              isDisabled={!mb || p.custom}
+              isDisabled={OFF_HERE || !mb || p.custom}
               label={t('Board storage over USB (Maskrom)')}
-              description={p.custom ? t('Not for the image file chosen in the Image step. Choose a board and one of its release images to write over USB; a file can be chosen there as well.')
+              description={OFF_HERE ? t(MASKROM_OFF) : p.custom ? t('Not for the image file chosen in the Image step. Choose a board and one of its release images to write over USB; a file can be chosen there as well.')
                 : mb ? `${t(mb.port, { storages: mb.storages.map((s) => t(STORAGES[s].label)).join(t(', or ')) })} ${loaderNote()}`
                 : t('Maskrom writing is not set up for {board}.', { board: p.boardName })} />
             {api.pickSaveFile && (
@@ -810,7 +790,7 @@ function DestinationStep(p: {
           </FormGroup>
         )}
 
-        {p.method === 'maskrom' && mb && (
+        {p.method === 'maskrom' && mb && !OFF_HERE && (
           <>
             {/* First, where it is seen without scrolling: whether the board is there yet. */}
             {!WEB && <MaskromLive board={p.boardName} soc={mb.soc} />}
@@ -968,7 +948,6 @@ function RunView({ run, onCancel, onDone, onRetry, onBack, facts, reconnect }: {
               <ul>
                 <li>{t('The board is in Maskrom mode. A board that starts its system or shows a picture is not: disconnect its power and do the steps again.')}</li>
                 <li>{t(run.board.mb.cable)} {t('Try another USB port of this computer, not a hub.')}</li>
-                {api.platform === 'win32' && <li>{t('Windows: the WinUSB driver is installed with Zadig, as the Destination step shows.')}</li>}
                 {api.platform === 'linux' && <li>{t('Linux: the udev rule is in place. The .deb and .rpm packages add it; with the AppImage, the Destination step shows it.')}</li>}
                 <li>{t('Only this board is connected over USB, no other Rockchip device.')}</li>
               </ul>
@@ -1644,7 +1623,7 @@ export function App() {
       imageFiles: catalog?.state === 'ok' ? catalog.images.map((i) => i.file) : [],
       spiFile: image?.spi?.file ?? null,
     }) : null;
-  const destReady = method === 'sd' ? !!target
+  const destReady = method === 'maskrom' && OFF_HERE ? false : method === 'sd' ? !!target
     : method === 'file' ? !!saveTarget && !saveShort
     : !!storage && (source === 'update' ? !!updateFile && storage === 'emmc'
       : source === 'file' ? !!file && !spiProblem
@@ -1653,6 +1632,7 @@ export function App() {
 
   let why: string | null = null;
   if (sample && !custom) why = method === 'file' ? t('Sample data cannot be saved.') : t('Sample data cannot be written.');
+  else if (method === 'maskrom' && OFF_HERE) why = t(MASKROM_OFF);
   else if (!destReady) why = t('Choose a destination first.');
 
   const erasedWhat = method === 'file' ? '' : method === 'sd'
@@ -1748,6 +1728,8 @@ export function App() {
   };
 
   const startMaskromWrite = async () => {
+    // Before any download (shared/maskrom-host.ts); startMaskrom() and the loader refuse as well.
+    if (OFF_HERE) throw new Error(MASKROM_OFF);
     if (!storage || !mb) return;
     const st = STORAGES[storage];
     // SPI NOR: refuse a storage of another size, and keep a copy of the flash first where the app can save one.
@@ -1857,7 +1839,7 @@ export function App() {
   const doWrite = () => {
     setConfirm(false);
     if (method === 'sd') { guarded(startSd); return; }
-    if (WEB) {
+    if (WEB && !OFF_HERE) {
       // WebUSB only shows devices the user picked; this click is the gesture.
       navigator.usb.requestDevice({ filters: [{ vendorId: 0x2207 }] })
         .then(() => guarded(startMaskromWrite), () => setFileError(t('No board was chosen. Connect it in Maskrom mode and try again.')));
@@ -1910,8 +1892,8 @@ export function App() {
   const finishRun = () => { setRun(null); setDevice(null); setSaveTarget(null); };
 
   // Notices about the whole app sit under the first step's title. The ones
-  // that stop a write (sample data, no WebUSB) show again on the review.
-  const noUsb = WEB && !('usb' in navigator) && (
+  // that stop a write (sample data, no WebUSB, Windows) show again on the review.
+  const noUsb = WEB && OFF_HERE ? <MaskromOffNote /> : WEB && !('usb' in navigator) && (
     <Alert isInline variant="warning" title={t('This browser cannot reach USB devices')}>
       {t('Writing over USB needs WebUSB, which Chrome, Edge and other Chromium browsers have. Or use the')}{' '}
       <Button variant="link" isInline component="a" href={DESKTOP_URL} target="_blank">{t('desktop app')}</Button>{t('.')}

@@ -21,6 +21,8 @@ images in two ways, or saves them as a file:
   factory firmware package) the way RKDevTool's Upgrade Firmware does, and
   after a whole image it can clear the old backup partition table at the
   end of the storage (off unless ticked). Desktop app only.
+  Needs Linux or macOS: writing over Maskrom is not supported on Windows
+  for now. Everything else works there.
 - **Save as an image file.** Saves the uncompressed .img where you choose,
   for Ventoy and similar boot-from-file devices or a virtual machine. The
   download is checked as above, and the decompressed file against the
@@ -50,8 +52,8 @@ chosen, before the board is connected.
 
 The same page also runs in the browser, Maskrom only, at
 https://roxora-os.github.io/imager/ (Chrome, Edge or another browser with
-WebUSB). A browser cannot open a disk, so it cannot write an SD card in the
-computer.
+WebUSB) on Linux and macOS, not on Windows for now. A browser cannot open a
+disk, so it cannot write an SD card in the computer.
 
 GitHub serves release downloads without CORS headers, so a web page cannot
 download them itself. The web version therefore gets release files in one of
@@ -131,7 +133,7 @@ the app after you confirm; how depends on how the app was installed (on
 macOS through Homebrew or by replacing the app from the new DMG):
 [docs/install.md](docs/install.md#updates).
 
-What each system asks on first start, and the drivers for Maskrom writing:
+What each system asks on first start, and access to the board over USB:
 [docs/install.md](docs/install.md). The website lists the packages of the
 newest release: https://roxora-os.github.io/roxora-imager/
 
@@ -212,6 +214,7 @@ entries are marked as samples and cannot be written.
 ```sh
 npm test                                   # catalog, targets, local image files, saving as a file, SPI file checks, Maskrom through the WASM, download proxy
 node scripts/electron-maskrom-e2e.mjs      # Maskrom path inside Electron
+node scripts/electron-maskrom-off-e2e.mjs  # Maskrom writes off on Windows, desktop and web (needs both builds)
 node test/e2e/sd-loop.mjs                  # SD write to a loop device (Linux, sudo)
 node test/e2e/sd-ramdisk-mac.mjs           # SD write through authopen to a RAM disk (macOS, sudo; changes the authorization database, meant for CI)
 node --test test/webflash/*.test.js        # modules copied from edk2-webflash

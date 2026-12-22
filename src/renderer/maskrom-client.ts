@@ -1,6 +1,7 @@
 // Runs one Maskrom write in a worker and reports back.
 import type { WorkerEvent, WorkerRequest } from '../maskrom/worker';
 import type { FlashResult, RegionResult, Stage } from '../maskrom/sequence';
+import { hostPlatform, MASKROM_OFF, maskromOff } from '../shared/maskrom-host';
 
 export interface MaskromJob {
   done: Promise<FlashResult | RegionResult>;
@@ -13,6 +14,10 @@ export function startMaskrom(req: Omit<Extract<WorkerRequest, { type: 'start' }>
     /** Save the SPI NOR flash as it was before the write (req.spiNor.keep); the path, or why not. */
     backup?(data: Uint8Array): Promise<{ path: string } | { error: string }>;
   }): MaskromJob {
+  // Every write over Maskrom starts here, in the desktop app and on the web.
+  if (maskromOff(hostPlatform(window.imager.platform, navigator))) {
+    return { done: Promise.resolve({ ok: false, reason: MASKROM_OFF }), cancel() {} };
+  }
   const w = new Worker('maskrom-worker.js', { type: 'module' });
   let resolve!: (r: FlashResult | RegionResult) => void;
   const done = new Promise<FlashResult | RegionResult>((r) => { resolve = r; });

@@ -62,6 +62,8 @@ jobs:
       - run: npm run build
       - name: Maskrom path inside Electron against a pretend board
         run: xvfb-run -a node scripts/electron-maskrom-e2e.mjs
+      - name: Maskrom writes off on Windows, unchanged on Linux and macOS, desktop and web (platform name only)
+        run: xvfb-run -a node scripts/electron-maskrom-off-e2e.mjs
       - name: Scrolling and text selection inside Electron at small window sizes
         run: xvfb-run -a node scripts/electron-scroll-e2e.mjs
       - name: Screenshots
