@@ -15,6 +15,7 @@
   storage may be only partly written and that the board may not start until
   it is written again. Loader filler read back within the first 32 MiB
   counts as a failed write, not as a partial check.
+- The computer does not go to sleep while a write or a save runs.
 
 ## 0.2.3
 
