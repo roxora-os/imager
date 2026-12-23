@@ -1,5 +1,6 @@
 // What the preload script exposes to the page as window.imager.
 import type { CatalogImage } from './catalog';
+import type { DriveId } from './drive-id';
 import type { HiddenDrive, Target } from './targets';
 import type { UpdateCheck, UpdateResult } from './update';
 import type { Channel } from './channel';
@@ -81,14 +82,17 @@ export interface ImagerApi {
   loadCatalog(opts: { sample: boolean }): Promise<CatalogResult>;
   /** `internal`: also offer built-in disks that hold nothing in use (Linux; "Show internal disks"). */
   listDrives(minSize: number, internal?: boolean): Promise<{ targets: Target[]; hidden: HiddenDrive[] }>;
-  /** `internal`: the device is a built-in disk the user confirmed; the writer checks it again. */
-  writeSd(imageId: string, device: string, internal?: boolean): Promise<JobResult>;
+  /**
+   * `drive`: which drive the page showed at `device` (Target.id); another one there is not written.
+   * `internal`: the device is a built-in disk the user confirmed; the writer checks it again.
+   */
+  writeSd(imageId: string, device: string, drive: DriveId | null, internal?: boolean): Promise<JobResult>;
   /** Desktop only: choose an image file on this computer for the SD/USB path. */
   pickLocalImage?(): Promise<LocalImage | { error: string } | null>;
   /** Desktop only: the same for a file dropped onto the window. */
   dropLocalImage?(file: File): Promise<LocalImage | { error: string }>;
   /** Desktop only: write the file chosen with one of the two above. */
-  writeLocalImage?(token: string, device: string, internal?: boolean): Promise<JobResult>;
+  writeLocalImage?(token: string, device: string, drive: DriveId | null, internal?: boolean): Promise<JobResult>;
   /**
    * Desktop only: choose where to save the image as a plain .img file, in
    * the system's save dialog. `name` is the name it offers. Null when the

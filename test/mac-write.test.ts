@@ -1,3 +1,4 @@
+import type { DriveId } from '../src/shared/drive-id';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -111,6 +112,8 @@ process.env.FAKE_DISK = disk;
 
 const data = randomBytes(3 * 1024 * 1024 + 517);
 const sha = createHash('sha256').update(data).digest('hex');
+const ID: DriveId = { size: 32e9, model: null, serial: null, instance: '0x1000', table: null };
+const ids = (...seen: Array<Partial<DriveId>>) => { let n = 0; return async () => ({ '/dev/disk4': { ...ID, ...seen[Math.min(n++, seen.length - 1)] } }); };
 const drive = (over: Partial<DriveInfo> = {}): DriveInfo => ({
   device: '/dev/disk4', description: 'Generic STORAGE DEVICE', size: 32e9, mountpoints: [], isReadOnly: false,
   isSystem: false, isVirtual: false, isRemovable: true, isCard: true, isUSB: true, ...over,
@@ -126,6 +129,7 @@ async function write(mode: string, over: Partial<MacWriteOptions> = {}) {
     image: 'unused', device: '/dev/disk4', extractSize: data.length, extractSha256: sha, helperPath: fake,
     onProgress: (p) => { if (!progress.includes(p.stage)) progress.push(p.stage); },
     drives: async () => [drive()],
+    expect: ID, ids: ids({}),
     unmount: async (d) => { unmounted.push(d); },
     open: async () => ({ stream: Readable.from((function* () { for (let i = 0; i < data.length; i += 65536) yield data.subarray(i, i + 65536); })()), close: async () => {} }),
     ...over,
@@ -151,6 +155,18 @@ describe('writing through the rawdisk helper', () => {
   it('reports the release checksum not matching', async () => {
     const r = await write('', { extractSha256: '0'.repeat(64) });
     expect(r.out).toMatchObject({ ok: false, reason: MISMATCH });
+  });
+  it('refuses another drive under the same path, also one that came while the password dialog was open', async () => {
+    for (const over of [{ ids: ids({ instance: '0x2000' }) }, { ids: ids({ size: 16e9 }) }, { expect: null }]) {
+      const r = await write('', over);
+      expect(r.out).toMatchObject({ ok: false, reason: expect.stringMatching(/Nothing was written/) });
+      expect(r.started).toBeNull();
+      expect(r.unmounted).toEqual([]);
+    }
+    const r = await write('', { ids: ids({}, { instance: '0x2000' }) });
+    expect(r.out).toMatchObject({ ok: false, reason: expect.stringMatching(/not the drive you confirmed any more/) });
+    expect(r.started).not.toBeNull();
+    expect(r.progress).toEqual([]);
   });
   it('never starts the helper for a system disk, a small disk or a missing one', async () => {
     for (const drives of [[drive({ isSystem: true })], [drive({ mountpoints: [{ path: '/' }] })], [drive({ size: 1024 })],

@@ -27,7 +27,9 @@
 //      (src/main/local-image.ts), written with the size and SHA-256 that
 //      gave, and the disk then holds exactly the image;
 //   8. without the granted right nothing is written (the dialog cannot be
-//      answered here; the write is cancelled after 15 seconds).
+//      answered here; the write is cancelled after 15 seconds);
+//   9. another drive that got the path of the one confirmed is refused,
+//      before and after the password, and unchanged.
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -41,6 +43,8 @@ const work = mkdtempSync(join(tmpdir(), 'sd-mac-'));
 // Inside the checkout, so that etcher-sdk and drivelist are found.
 mkdirSync(join(root, 'build/e2e'), { recursive: true });
 const bundle = join(root, 'build/e2e/mac-write.cjs');
+await build({ entryPoints: ['src/main/drive-ids.ts'], bundle: true, platform: 'node', format: 'cjs', outfile: join(root, 'build/e2e/drive-ids.cjs'), logLevel: 'warning' });
+const { readDriveIds } = createRequire(import.meta.url)(join(root, 'build/e2e/drive-ids.cjs'));
 await build({ entryPoints: ['src/main/mac-write.ts'], bundle: true, platform: 'node', format: 'cjs',
   external: ['etcher-sdk', 'drivelist'], outfile: bundle, logLevel: 'warning' });
 const { macWrite } = createRequire(import.meta.url)(bundle);
@@ -95,7 +99,7 @@ async function write(d, over = {}) {
   const out = await macWrite({
     image: xz, device: d.disk, extractSize: data.length, extractSha256: imgSha, helperPath, testDisk: true,
     onProgress: (p) => { if (!progress.includes(p.stage)) progress.push(p.stage); },
-    ...over,
+    expect: null, ...over,
   });
   console.log(`${Date.now() - t0} ms`, JSON.stringify(out));
   return { out, progress };
@@ -170,6 +174,21 @@ try {
     check(w.out.ok === true && w.out.sha256 === sha256(custom), `custom .${kind}: write and read-back match`);
     check(firstDifference(contents(big).subarray(0, custom.length), custom) === -1, `custom .${kind}: disk holds exactly the image`);
   }
+
+  // Which drive it is, beyond /dev/diskN.
+  const id = (await readDriveIds([{ device: big.disk, size: DISK_MIB * MIB }]))[big.disk];
+  console.log(JSON.stringify(id));
+  const drives = async () => [{ device: big.disk, description: 'RAM disk', size: DISK_MIB * MIB, mountpoints: [] }];
+  check(/^0x[0-9a-f]+$/.test(id.instance ?? ''), 'macOS names the one plugging-in of the disk');
+  const same = await write(big, { expect: id, drives });
+  check(same.out.ok === true, 'the drive that was confirmed is written');
+  fill(big);
+  const pat = sha256(contents(big));
+  const swapped = await write(big, { expect: { ...id, instance: '0x1' }, drives });
+  let n = 0;
+  const late = await write(big, { expect: id, drives, ids: async () => ({ [big.disk]: n++ ? { ...id, instance: '0x1' } : id }) });
+  check([swapped, late].every((x) => x.out.ok === false && /not the drive you confirmed any more/.test(x.out.reason)) && n === 2 && sha256(contents(big)) === pat,
+    'another drive under the path is refused before and after the password, the disk unchanged');
 
   revoke(big);
   fill(big);

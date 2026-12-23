@@ -160,6 +160,20 @@ jobs:
           brew trust local/check || true
           for c in roxora-imager roxora-imager@nightly; do brew audit --cask --strict "local/check/$c"; done
 
+  drive-ids-windows:
+    name: Which drive it is, read on Windows itself
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # The runner's own disks; nothing is written.
+      - run: npx vitest run test/drive-id.test.ts test/targets.test.ts
+
   sd-e2e:
     name: SD write to a loop device
     needs: wasm

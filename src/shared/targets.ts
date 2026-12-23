@@ -14,6 +14,8 @@
 // /usr, swap and the like is never offered, built in or not. Elsewhere
 // drivelist's system disk flag decides, as before.
 
+import { driveDifference, type DriveId } from './drive-id';
+
 export interface DriveInfo {
   device: string;
   raw?: string;
@@ -48,6 +50,8 @@ export const INTERNAL_WORDS: Record<InternalKind, string> = {
 
 export interface Target {
   device: string;
+  /** Which drive this is, to be sent back with a write to it (main adds it; missing in lists made up for tests). */
+  id?: DriveId;
   description: string;
   size: number;
   mountpoints: string[];
@@ -215,6 +219,15 @@ export function linuxDiskFacts(lsblk: { blockdevices?: LsblkNode[] }, mmcTypes: 
 /** drivelist's drives with the Linux facts added. A drive lsblk did not list keeps drivelist's view. */
 export function withLinuxFacts(drives: DriveInfo[], facts: Record<string, LinuxDiskFacts>): DriveInfo[] {
   return drives.map((d) => (facts[d.device] ? { ...d, ...facts[d.device] } : d));
+}
+
+/** The chosen device after the list was read again: null unless it is still there, can be chosen, and is the same drive as before. */
+export function stillChosen(device: string | null, before: Target[], now: Target[]): string | null {
+  const was = before.find((t) => t.device === device);
+  const is = now.find((t) => t.device === device && !t.disabled);
+  if (!was || !is) return null;
+  if (!was.id || !is.id) return was.id === is.id ? device : null;
+  return driveDifference(was.id, is.id) ? null : device;
 }
 
 /** Is this device one classifyDrives() would offer? Used again just before writing. */

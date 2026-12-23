@@ -10,6 +10,8 @@ import { basename, dirname, join } from 'node:path';
 import * as drivelist from 'drivelist';
 import { formatBytes } from '../shared/format';
 import { classifyDrives, isOfferedTarget, type DriveInfo } from '../shared/targets';
+import { packDriveId, type DriveId } from '../shared/drive-id';
+import { otherDrive, readDriveIds } from './drive-ids';
 import { withDiskFacts } from './linux-disks';
 import type { UpdateImageFile, JobProgress, JobResult, LocalImage, PreparedFile, SaveSubject, SaveTarget } from '../shared/ipc';
 import type { CatalogImage } from '../shared/catalog';
@@ -152,17 +154,24 @@ const fakeDrives: DriveInfo[] = [
 
 ipcMain.handle('drives:list', async (_e, minSize: number, internal?: boolean) => {
   const drives = FAKE_DRIVES ? fakeDrives : await withDiskFacts(await drivelist.list() as unknown as DriveInfo[]);
-  return classifyDrives(drives, { minSize, platform: process.platform, internal: internal === true });
+  const listed = classifyDrives(drives, { minSize, platform: process.platform, internal: internal === true });
+  if (FAKE_DRIVES) return listed;
+  const ids = await readDriveIds(listed.targets);
+  return { ...listed, targets: listed.targets.map((t) => ({ ...t, id: ids[t.device] })) };
 });
 
 ipcMain.handle('job:cancel', () => { job?.abort(); });
 
 /** Write an image file to a drive and read it back: macOS through authopen, else the elevated writer. */
 async function writeDrive(wc: WebContents, signal: AbortSignal,
-  w: { file: string; device: string; extractSize: number; extractSha256: string; internal: boolean }): Promise<JobResult> {
+  w: { file: string; device: string; drive: DriveId | null; extractSize: number; extractSha256: string; internal: boolean }): Promise<JobResult> {
+  // Before the password is asked for; the writer looks again just before it opens the drive.
+  const size = (await drivelist.list()).find((d) => d.device === w.device)?.size ?? null;
+  const other = await otherDrive(w.device, size, w.drive);
+  if (other) return { ok: false, reason: other };
   const out = process.platform === 'darwin'
     ? await macWrite({
-      signal, image: w.file, device: w.device, extractSize: w.extractSize, extractSha256: w.extractSha256,
+      signal, image: w.file, device: w.device, expect: w.drive, extractSize: w.extractSize, extractSha256: w.extractSha256,
       helperPath: writerPath(RAWDISK),
       onProgress: (p) => sendProgress(wc, { stage: p.stage, bytes: p.bytes, total: w.extractSize, speed: p.speed }),
     })
@@ -171,7 +180,7 @@ async function writeDrive(wc: WebContents, signal: AbortSignal,
       launch: (dir) => helperLaunch({ writerPath: writerPath(), dir, appImage: process.env.APPIMAGE }),
       args: (socket, token) => [
         '--socket', socket, '--token', token, '--image', w.file, '--device', w.device,
-        '--extract-size', String(w.extractSize), '--extract-sha256', w.extractSha256,
+        '--extract-size', String(w.extractSize), '--extract-sha256', w.extractSha256, '--expect', packDriveId(w.drive!),
         ...(w.internal ? ['--allow-internal'] : []),
       ],
       onMessage: (m) => {
@@ -185,7 +194,7 @@ async function writeDrive(wc: WebContents, signal: AbortSignal,
   return { ok: false, reason: out.reason, ...(out.detail ? { detail: out.detail } : {}) };
 }
 
-ipcMain.handle('sd:write', async (e, imageId: string, device: string, internal?: boolean): Promise<JobResult> => {
+ipcMain.handle('sd:write', async (e, imageId: string, device: string, drive: DriveId | null, internal?: boolean): Promise<JobResult> => {
   const img = writableImage(imageId);
   if (!img || img.sample) return { ok: false, reason: 'This image is not from a published release and cannot be written.' };
   if (job) return { ok: false, reason: 'Another write is running.' };
@@ -193,7 +202,7 @@ ipcMain.handle('sd:write', async (e, imageId: string, device: string, internal?:
   const wc = e.sender;
   try {
     const file = await fetchImage(img, cacheDir(), (p) => sendProgress(wc, p), job.signal);
-    return await writeDrive(wc, job.signal, { file, device, extractSize: img.extractSize, extractSha256: img.extractSha256, internal: internal === true });
+    return await writeDrive(wc, job.signal, { file, device, drive, extractSize: img.extractSize, extractSha256: img.extractSha256, internal: internal === true });
   } catch (err) {
     if (job?.signal.aborted) return { ok: false, reason: 'Cancelled.' };
     return { ok: false, reason: String((err as Error).message ?? err) };
@@ -250,7 +259,7 @@ async function checkLocalRelease(wc: WebContents, path: string, image: CatalogIm
     detail: `sha256 ${got}, release ${image.sha256}` };
 }
 
-ipcMain.handle('sd:write-file', async (e, token: string, device: string, internal?: boolean): Promise<JobResult> => {
+ipcMain.handle('sd:write-file', async (e, token: string, device: string, drive: DriveId | null, internal?: boolean): Promise<JobResult> => {
   const l = localImage;
   if (!l || l.token !== token) return { ok: false, reason: 'Choose the image file again. Nothing was written.' };
   if (job) return { ok: false, reason: 'Another write is running.' };
@@ -274,7 +283,7 @@ ipcMain.handle('sd:write-file', async (e, token: string, device: string, interna
         return { ok: false, reason: `${device} is smaller than the image (${formatBytes(m.size)}), or no longer a drive the imager writes to. Nothing was written.` };
       }
     }
-    return await writeDrive(wc, signal, { file: l.path, device, extractSize, extractSha256, internal: internal === true });
+    return await writeDrive(wc, signal, { file: l.path, device, drive, extractSize, extractSha256, internal: internal === true });
   } catch (err) {
     if (signal.aborted) return { ok: false, reason: 'Cancelled. Nothing was written.' };
     return { ok: false, reason: String((err as Error).message ?? err) };

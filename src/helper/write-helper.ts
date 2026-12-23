@@ -4,11 +4,12 @@
 // with one JSON object per line.
 //
 //   write-helper --socket PATH --token T --image FILE.img.xz --device DEV
-//                --extract-size N --extract-sha256 HEX [--allow-internal]
+//                --extract-size N --extract-sha256 HEX --expect ID [--allow-internal]
 //
 // It checks the target again (the app's list could be stale, and this
 // process trusts nothing it is told): on Linux with lsblk's view of every
-// disk as well, so the disk the system runs from is refused here too, and a
+// disk as well, so the disk the system runs from is refused here too, a drive that is
+// not the one confirmed (--expect, shared/drive-id.ts), and a
 // built-in disk only with --allow-internal, which the app passes after the
 // user confirmed that disk. Then it writes with etcher-sdk, and reads the
 // drive back and compares the SHA-256 of the image's bytes with the release's
@@ -25,6 +26,8 @@ import { guardReadsAfterClose } from './read-guard';
 import * as sourceDestination from 'etcher-sdk/build/source-destination';
 import { isOfferedTarget, type DriveInfo } from '../shared/targets';
 import { withDiskFacts } from '../main/linux-disks';
+import { unpackDriveId, type DriveId } from '../shared/drive-id';
+import { otherDrive } from '../main/drive-ids';
 
 export interface HelperArgs {
   socket: string;
@@ -33,6 +36,8 @@ export interface HelperArgs {
   device: string;
   extractSize: number;
   extractSha256: string;
+  /** Which drive was confirmed; null only for the CI test's loop devices. */
+  expect: DriveId | null;
   /** Only for the CI test: allow /dev/loopN, which is never a system disk. */
   allowLoop: boolean;
   /** A built-in disk (eMMC, SD card slot, NVMe) that holds nothing in use may be written. */
@@ -55,10 +60,12 @@ export function parseArgs(argv: string[]): HelperArgs {
   const extractSha256 = get('extract-sha256');
   if (!Number.isSafeInteger(extractSize) || extractSize <= 0) throw new Error('bad --extract-size');
   if (!/^[0-9a-f]{64}$/.test(extractSha256)) throw new Error('bad --extract-sha256');
+  const allowLoop = argv.includes('--allow-loop') && process.env.ROXORA_IMAGER_TEST === '1';
   return {
+    expect: allowLoop && !argv.includes('--expect') ? null : unpackDriveId(get('expect')),
     socket: get('socket'), token: get('token'), image: get('image'), device: get('device'),
     extractSize, extractSha256,
-    allowLoop: argv.includes('--allow-loop') && process.env.ROXORA_IMAGER_TEST === '1',
+    allowLoop,
     allowInternal: argv.includes('--allow-internal'),
   };
 }
@@ -109,6 +116,12 @@ export async function runWrite(a: HelperArgs, send: (m: HelperMessage) => void):
   if (!loop && !isOfferedTarget(a.device, checked, { minSize: a.extractSize, platform: process.platform, internal: a.allowInternal })) {
     send({ type: 'done', ok: false, reason: `${a.device} is not a drive the imager writes to (system disk, a built-in disk in use, read-only or too small). Nothing was written.` });
     return;
+  }
+
+  // The path may have gone to another drive during the download or while the password was asked for.
+  if (!loop || a.expect) {
+    const other = await otherDrive(a.device, drive.size ?? null, a.expect);
+    if (other) { send({ type: 'done', ok: false, reason: other }); return; }
   }
 
   const source = new sourceDestination.File({ path: a.image });

@@ -23,6 +23,8 @@ import { createHash } from 'node:crypto';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { isOfferedTarget, type DriveInfo } from '../shared/targets';
+import type { DriveId } from '../shared/drive-id';
+import { otherDrive, type ReadIds } from './drive-ids';
 import type { HelperOutcome } from './elevate';
 import { openImage, type ImageSource } from './image-source';
 
@@ -131,6 +133,8 @@ export interface MacWriteOptions {
   image: string;
   /** /dev/diskN as drivelist names it. */
   device: string;
+  /** Which drive was confirmed (shared/drive-id.ts); null only with testDisk. */
+  expect: DriveId | null;
   extractSize: number;
   extractSha256: string;
   /** roxora-imager-rawdisk. */
@@ -144,6 +148,7 @@ export interface MacWriteOptions {
   testDisk?: boolean;
   /** Stand-ins for tests. */
   drives?: () => Promise<DriveInfo[]>;
+  ids?: ReadIds;
   unmount?: (device: string) => Promise<void>;
   open?: (path: string) => Promise<ImageSource>;
 }
@@ -162,6 +167,9 @@ export async function macWrite(o: MacWriteOptions): Promise<HelperOutcome> {
       return fail(`${o.device} is not a drive the imager writes to (system disk, read-only or too small). ${NOTHING}`);
     }
   }
+  const other = async () => (o.testDisk && !o.expect ? null : otherDrive(o.device, drive?.size ?? null, o.expect, o.ids));
+  const early = await other();
+  if (early) return fail(early);
   let args: string[];
   try {
     args = rawdiskArgs(o.device, o.extractSize, drive?.description ?? '');
@@ -219,6 +227,12 @@ export async function macWrite(o: MacWriteOptions): Promise<HelperOutcome> {
     // Nothing is sent before the disk is open: until then the user is
     // looking at the password dialog.
     await openedOrGone;
+    // The password dialog may have been open for long. The disk is open now, so if its path still
+    // is the drive confirmed, that is the one open.
+    if (opened) {
+      const late = await other();
+      if (late) return fail(late);
+    }
     if (opened && !o.signal?.aborted) {
       const src = await (o.open ?? openImage)(o.image);
       const writeStarted = Date.now();

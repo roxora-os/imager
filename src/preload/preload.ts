@@ -8,11 +8,11 @@ const api: ImagerApi = {
   ...info,
   loadCatalog: (opts) => ipcRenderer.invoke('catalog:load', opts),
   listDrives: (minSize, internal) => ipcRenderer.invoke('drives:list', minSize, internal === true),
-  writeSd: (imageId, device, internal) => ipcRenderer.invoke('sd:write', imageId, device, internal === true),
+  writeSd: (imageId, device, drive, internal) => ipcRenderer.invoke('sd:write', imageId, device, drive, internal === true),
   pickLocalImage: () => ipcRenderer.invoke('sd:pick'),
   // Only the preload script can tell where a dropped file is.
   dropLocalImage: (file) => ipcRenderer.invoke('sd:drop', webUtils.getPathForFile(file)),
-  writeLocalImage: (token, device, internal) => ipcRenderer.invoke('sd:write-file', token, device, internal === true),
+  writeLocalImage: (token, device, drive, internal) => ipcRenderer.invoke('sd:write-file', token, device, drive, internal === true),
   pickSaveFile: (name) => ipcRenderer.invoke('save:pick', name),
   saveImage: (what, saveToken) => ipcRenderer.invoke('save:run', what, saveToken),
   showSavedFile: (saveToken) => ipcRenderer.invoke('save:show', saveToken),

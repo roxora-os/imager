@@ -13,7 +13,9 @@
 //   6. image files from this computer that are in no release (.img.xz,
 //      .img.gz and plain .img): looked at and measured as the app does it
 //      (src/main/local-image.ts), written with the size and SHA-256 that
-//      gave, and the device then holds exactly the image.
+//      gave, and the device then holds exactly the image;
+//   7. another drive that got the path of the one confirmed is refused and
+//      unchanged (shared/drive-id.ts).
 import { build } from 'esbuild';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -26,6 +28,8 @@ const root = resolve('.');
 const work = mkdtempSync(join(tmpdir(), 'sd-e2e-'));
 await build({ entryPoints: ['src/main/elevate.ts'], bundle: true, platform: 'node', format: 'esm', outfile: join(work, 'elevate.mjs'), logLevel: 'warning' });
 const { helperLaunch, runHelper } = await import(join(work, 'elevate.mjs'));
+await build({ stdin: { contents: "export * from './src/main/drive-ids'; export * from './src/shared/drive-id';", resolveDir: root, loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', outfile: join(work, 'ids.mjs'), logLevel: 'warning' });
+const { packDriveId, readDriveIds } = await import(join(work, 'ids.mjs'));
 // Inside the checkout, so that etcher-sdk is found.
 mkdirSync(join(root, 'build/e2e'), { recursive: true });
 await build({ entryPoints: ['src/main/local-image.ts'], bundle: true, platform: 'node', format: 'cjs',
@@ -59,12 +63,12 @@ function elevateWith(extraEnv) {
   });
 }
 
-async function write(device, sha, extraEnv = { ROXORA_IMAGER_TEST: '1' }, allowLoop = true, image = xz, size = data.length) {
+async function write(device, sha, extraEnv = { ROXORA_IMAGER_TEST: '1' }, allowLoop = true, image = xz, size = data.length, expect = null) {
   const progress = [];
   const out = await runHelper({
     launch: (dir) => helperLaunch({ writerPath, dir }),
     args: (socket, token) => ['--socket', socket, '--token', token, '--image', image, '--device', device,
-      '--extract-size', String(size), '--extract-sha256', sha, ...(allowLoop ? ['--allow-loop'] : [])],
+      '--extract-size', String(size), '--extract-sha256', sha, ...(allowLoop ? ['--allow-loop'] : []), ...(expect ? ['--expect', packDriveId(expect)] : [])],
     onMessage: (m) => { if (m.type === 'progress') progress.push(`${m.stage} ${m.percent}`); },
     elevate: elevateWith(extraEnv),
   });
@@ -95,6 +99,22 @@ try {
   const after = createHash('sha256').update(execFileSync('sudo', ['head', '-c', '1048576', rootDisk], BIG)).digest('hex');
   check(c.out.ok === false && /not a drive the imager writes to|no longer connected/.test(c.out.reason) && before === after,
     `the system disk ${rootDisk} is refused and unchanged`);
+
+  // The path stays, the drive behind it changes.
+  const idOf = async () => (await readDriveIds([{ device: loop, size: Number(sh('sudo', ['blockdev', '--getsize64', loop])) }]))[loop];
+  const confirmed = await idOf();
+  console.log(JSON.stringify(confirmed));
+  const e = await write(loop, imgSha, undefined, true, xz, data.length, confirmed);
+  check(e.out.ok === true, 'the drive that was confirmed is written');
+  check(JSON.stringify(await idOf()) === JSON.stringify(confirmed), 'a write does not make it another drive');
+  const other = join(work, 'other.bin');
+  sh('truncate', ['-s', '64M', other]);
+  sh('sudo', ['losetup', '-d', loop]);
+  sh('sudo', ['losetup', loop, other]);
+  const f = await write(loop, imgSha, undefined, true, xz, data.length, confirmed);
+  console.log(JSON.stringify(f.out));
+  check(f.out.ok === false && /not the drive you confirmed any more/.test(f.out.reason) && readFileSync(other).every((x) => x === 0),
+    'another drive of the same size under the same path is refused and unchanged');
 
   const d = await write(loop, imgSha, {}, true);
   console.log(JSON.stringify(d.out));

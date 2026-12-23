@@ -174,7 +174,10 @@ Safety rules:
   pool. Choosing one asks again, naming the disk. On Windows and macOS
   the switch does not exist: the system's own disks stay hidden as before.
 - The review page says exactly what will be erased, and writing needs a
-  second confirmation.
+  second confirmation. Only the drive shown there is written: just before
+  the write its size, model, serial number and connection are compared
+  again (`src/shared/drive-id.ts`), because a system gives the name of a
+  drive that was taken out to the next one.
 - Every write is read back and its SHA-256 compared with the release's
   `extract_sha256`, or for a custom image file with the SHA-256 of the
   file's own decompressed data.

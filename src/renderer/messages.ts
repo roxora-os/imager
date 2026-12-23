@@ -446,6 +446,9 @@ export const MESSAGES: Dict = Object.fromEntries(Object.entries(ZH).map(([en, zh
 
 /** Messages with numbers or names in them; $1, $2 are the groups. Exact ones are in MESSAGES. */
 export const MESSAGE_PATTERNS: Array<[RegExp, Record<Lang, string>]> = [
+  [/^It is not known which drive was confirmed as (\S+)\. Choose it again\. Nothing was written\.$/, { en: '', 'zh-CN': "无法确定你确认的 $1 是哪个盘。请重新选择。没有写入任何内容。" }],
+  [/^(\S+) is not the drive you confirmed any more .*Nothing was written\.$/, { en: '', 'zh-CN': "$1 已经不是你确认的那个盘（换了盘，或拔下后重新插入）。请刷新列表后重新选择。没有写入任何内容。" }],
+  [/^(\S+) is no longer connected\. Nothing was written\.$/, { en: '', 'zh-CN': "$1 已断开连接。没有写入任何内容。" }],
   [/^The board did not switch to (.+)\. Nothing was written\.$/, { en: '', 'zh-CN': "开发板没有切换到 $1。没有写入任何内容。" }],
   [/^The image \((\d+) bytes\) does not fit in (.+) \((\d+) bytes\)\. Nothing was written\.$/, { en: '', 'zh-CN': "映像（$1 字节）放不进 $2（$3 字节）。没有写入任何内容。" }],
   [/^Read-back does not match: first difference at byte (\d+)\.$/, { en: '', 'zh-CN': "读回的数据不一致：第一个差异在第 $1 字节。" }],

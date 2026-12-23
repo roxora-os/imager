@@ -23,7 +23,7 @@ import { BOARD_REQUEST_URL, queryWords, vendorCounts, visibleBoards } from '../s
 import { formatBytes, networkCode, uncompressedName } from '../shared/format';
 import type { CatalogResult, ImagerApi, JobProgress, LocalImage, PreparedFile, ProblemFacts, SaveSubject, SaveTarget, UpdateImageFile } from '../shared/ipc';
 import type { CacheInfo } from '../main/cache';
-import { INTERNAL_WORDS, type HiddenDrive, type Target } from '../shared/targets';
+import { INTERNAL_WORDS, stillChosen, type HiddenDrive, type Target } from '../shared/targets';
 import { APT_COMMAND, brewCommand, type UpdateCheck, type UpdateOffer, type UpdateResult } from '../shared/update';
 import { CHANNELS, type Channel } from '../shared/channel';
 import { maskromBoard, STORAGES, type MaskromBoard, type StorageId } from '../maskrom/boards';
@@ -1481,11 +1481,15 @@ export function App() {
   }, [imageId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const minSize = local && !local.imageId ? local.extractSize : image?.extractSize ?? 0;
+  const listedDrives = useRef<Target[]>([]);
   const refreshDrives = useCallback((internal: boolean = showInternal) => {
     setDrives(null);
     api.listDrives(minSize, internalSwitch && internal).then((d) => {
+      const before = listedDrives.current;
+      listedDrives.current = d.targets;
       setDrives(d);
-      setDevice((cur) => (d.targets.some((t) => t.device === cur && !t.disabled) ? cur : null));
+      // Another drive under the path of the chosen one was not chosen.
+      setDevice((cur) => stillChosen(cur, before, d.targets));
     });
   }, [minSize, showInternal, internalSwitch]);
   const toggleInternal = (v: boolean) => { setShowInternal(v); refreshDrives(v); };
@@ -1710,8 +1714,8 @@ export function App() {
     // update notice and greys out Update until the app is restarted.
     let res: Awaited<ReturnType<typeof api.writeSd>>;
     try {
-      res = local && api.writeLocalImage ? await api.writeLocalImage(local.token, target.device, !!target.internal)
-        : await api.writeSd(image!.id, target.device, !!target.internal);
+      res = local && api.writeLocalImage ? await api.writeLocalImage(local.token, target.device, target.id ?? null, !!target.internal)
+        : await api.writeSd(image!.id, target.device, target.id ?? null, !!target.internal);
     } catch (e) {
       res = { ok: false, reason: 'The write stopped with an error.', detail: String((e as Error)?.message ?? e) } as typeof res;
     } finally {
