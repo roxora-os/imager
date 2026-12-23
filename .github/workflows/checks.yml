@@ -1,0 +1,104 @@
+name: Checks
+
+# Every pull request, on Linux, in a few minutes: types, unit tests, and the
+# page in Electron against a pretend board. The screenshots, which have only
+# been looked at for the documentation, run at night or by hand.
+#
+# ci.yml does the same with the screenshots in one job, and the writes to a
+# loop device and on a Mac. Its Linux "test" job can go once no open branch
+# changes that file.
+on:
+  pull_request:
+  push:
+    branches: [more-tests]
+  schedule:
+    - cron: '11 15 * * *'
+  workflow_dispatch:
+    inputs:
+      screenshots:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  wasm:
+    name: rkdeveloptool WASM
+    uses: ./.github/workflows/wasm.yml
+
+  unit:
+    name: Types, unit tests, web build
+    needs: wasm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: rkdeveloptool-wasm
+          path: vendor/rkdeveloptool-wasm
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run test:webflash
+      - run: npm run build:web
+
+  electron:
+    name: Electron, a pretend board
+    needs: wasm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: rkdeveloptool-wasm
+          path: vendor/rkdeveloptool-wasm
+      - run: npm run build
+      # To run one of them here: npm run build && xvfb-run -a node scripts/electron-scroll-e2e.mjs
+      - run: xvfb-run -a node scripts/electron-maskrom-e2e.mjs
+      - run: xvfb-run -a node scripts/electron-maskrom-off-e2e.mjs
+        if: success() || failure()
+      - run: xvfb-run -a node scripts/electron-scroll-e2e.mjs
+        if: success() || failure()
+
+  screenshots:
+    name: Screenshots
+    if: github.event_name == 'schedule' || inputs.screenshots
+    needs: wasm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: rkdeveloptool-wasm
+          path: vendor/rkdeveloptool-wasm
+      - name: A Chinese font
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
+      - run: npm run build
+      - run: xvfb-run -a node scripts/shots.mjs shots
+      - run: xvfb-run -a node scripts/web-shots.mjs shots/web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: shots/

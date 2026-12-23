@@ -35,6 +35,11 @@ export interface FakeOptions {
   loaderAlreadyRunning?: boolean;
   /** The USB cable is pulled when the first write arrives: the device is gone from then on. */
   unplugOnWrite?: boolean;
+  /** The status every write (0x15), or every read (0x14), ends with; 2 is a phase error. */
+  writeStatus?: number;
+  readStatus?: number;
+  /** The USB product ID: 0x350e (RK3576) unless given. */
+  productId?: number;
 }
 
 class Storage {
@@ -70,14 +75,14 @@ class Storage {
   }
 }
 
-function deviceDescriptor(loader: boolean): DataView {
+function deviceDescriptor(loader: boolean, productId: number): DataView {
   const b = new Uint8Array(18);
   const v = new DataView(b.buffer);
   b[0] = 18; b[1] = 1;
   v.setUint16(2, loader ? 0x0201 : 0x0200, true); // bcdUSB: odd = Loader (rkdeveloptool's rule)
   b[7] = 64;
   v.setUint16(8, 0x2207, true);
-  v.setUint16(10, 0x350e, true);
+  v.setUint16(10, productId, true);
   v.setUint16(12, 0x0100, true);
   b[17] = 1;
   return v;
@@ -129,7 +134,7 @@ export class FakeBoard {
 
 class FakeUsbDevice {
   vendorId = 0x2207;
-  productId = 0x350e;
+  productId: number;
   serialNumber = '';
   opened = false;
   configuration = { configurationValue: 1 };
@@ -140,6 +145,7 @@ class FakeUsbDevice {
 
   constructor(private board: FakeBoard, private loader: boolean, private showsAsLoader = loader) {
     this.usbVersionSubminor = showsAsLoader ? 1 : 0;
+    this.productId = board.opts.productId ?? 0x350e;
   }
 
   async open() { this.opened = true; }
@@ -153,7 +159,7 @@ class FakeUsbDevice {
   async controlTransferIn(setup: any, length: number) {
     if (setup.requestType === 'standard' && setup.request === 6) {
       const type = setup.value >> 8;
-      const d = type === 1 ? deviceDescriptor(this.showsAsLoader) : type === 2 ? configDescriptor() : null;
+      const d = type === 1 ? deviceDescriptor(this.showsAsLoader, this.productId) : type === 2 ? configDescriptor() : null;
       if (!d) return { status: 'stall', data: new DataView(new ArrayBuffer(0)) };
       return { status: 'ok', data: new DataView(d.buffer, 0, Math.min(length, d.byteLength)) };
     }
@@ -201,7 +207,7 @@ class FakeUsbDevice {
         this.csw(p.tag, 1);
       } else {
         st.write(p.addr * SECTOR, bytes);
-        this.csw(p.tag, 0);
+        this.csw(p.tag, this.board.opts.writeStatus ?? 0);
       }
       this.pending = null;
       return { status: 'ok', bytesWritten: bytes.length };
@@ -254,9 +260,16 @@ class FakeUsbDevice {
           for (let i = Math.max(0, fillerFrom - off); i < data.length; i++) data[i] = 0xcc;
         }
         this.inQueue.push(data);
-        this.csw(tag);
+        this.csw(tag, this.board.opts.readStatus ?? 0);
         break;
       }
+      case 0xaa: // READ_CAPABILITY: takes the newer loader block
+        this.inQueue.push(Uint8Array.of(0, 1, 0, 0, 0, 0, 0, 0));
+        this.csw(tag);
+        break;
+      case 0x25: // ERASE_LBA
+        this.csw(tag);
+        break;
       case 0xff: // DEVICE_RESET
         this.board.resets++;
         this.csw(tag);
