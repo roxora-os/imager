@@ -185,9 +185,13 @@ Safety rules:
 - An `update.img` (`src/maskrom/rkfw.ts`, from Maskrom Studio) is read
   before anything is written: refused unless its header and its loader are
   for RK3576, unless every partition image fits the place its parameter.txt
-  gives it, and when the MD5 the packer appended does not match. It is
-  then written as RKDevTool does: `gpt` with its parameter.txt, `ul` with
-  its loader, then `wl` of each partition at its sector. Everything written
+  gives it, and when the MD5 the packer appended does not match. One
+  over 4 GiB is refused when it does not say clearly where its parts are.
+  Then `gpt` writes its partition table from parameter.txt, `wl` each
+  partition at its sector, and last the boot loader at sector 64. The app
+  makes that block itself (`src/maskrom/loader-block.ts`) and checks it as
+  the boot ROM does before anything is written: rkdeveloptool's `ul` leaves
+  a part out on the RK3576, and the board does not start. Everything written
   in the first 32 MiB is read back and compared; past that only samples
   are, and a sample that differs is reported, not counted as a failure,
   because RK3576 loaders return filler for reads there. Not yet tried on a

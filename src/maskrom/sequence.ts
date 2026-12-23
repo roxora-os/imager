@@ -448,7 +448,7 @@ async function readSectors(r: Runner, lba: number, sectors: number): Promise<Uin
 
 /**
  * Write regions at their own sectors, after the `before` commands (an
- * update.img's gpt parameter.txt and ul loader), then compare what was
+ * update.img's gpt parameter.txt), then compare what was
  * written: in full within checkHeadBytes, by samples past it.
  */
 export async function flashRegions(r: Runner, plan: RegionPlan, hooks: Hooks): Promise<RegionResult> {

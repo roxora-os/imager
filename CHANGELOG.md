@@ -1,7 +1,25 @@
 # Changelog
 
-## Unreleased
+## 0.2.4 (unreleased)
 
+- A vendor's `update.img` over Maskrom, 0.2.0 to 0.2.3: the boot loader was
+  written with a part missing, and the RK3576 does not start from it. The
+  write reported success and the board came back in Maskrom mode. The loader
+  is now written whole, checked against its own checksums before anything is
+  written, and read back. A board this happened to is not damaged: put it in
+  Maskrom mode and write the `update.img` again with this version, or any
+  other image.
+- An `update.img` over 4 GiB was misread, in the same versions: the wrong
+  data could be written to a partition. It is read right now, and one that
+  does not say clearly where its parts are is refused.
+- Maskrom: a command the board ends with a phase error counts as failed.
+  rkdeveloptool took it for success.
+- Maskrom: only a board with the chosen board's chip is written. Before, the
+  page warned about another Rockchip chip but the write could be started.
+  Before the first write the board is asked again: another board, another
+  storage, or a board that does not report its storage size stops the write.
+- Maskrom: a write that fails after it began says that the board may not
+  start until it is written again.
 - macOS: a new version is offered once its DMG is there. Linux and Windows
   files can now come out earlier, and `install.sh` takes the release before
   it until then.

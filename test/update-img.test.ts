@@ -11,13 +11,18 @@ import { join } from 'node:path';
 import { checkUpdateMd5, inspectUpdateImage } from '../src/main/update-image';
 import { pathToFileURL } from 'node:url';
 import { bytesSource, chipName, parseParameter, planUpdateRegions, readUpdateImage, RK3576 } from '../src/maskrom/rkfw';
+import { blockProblem } from '../scripts/lib/rkns-check.mjs';
+import { checkedRunner } from '../src/maskrom/checked-runner';
+import { loaderBlock } from '../src/maskrom/loader-block';
 import { BACKUP_GPT_SECTORS, backupGptLba, flash, flashRegions, type Hooks } from '../src/maskrom/sequence';
 import { createRunner } from '../src/maskrom/runner';
 import { FakeBoard } from './fake-rockchip';
 import { syntheticLoader } from './synthetic-loader';
 
+const LOADER = syntheticLoader();
+
 /** A small update.img as afptool and rkImageMaker lay it out. */
-function synthUpdateImg(opts: { chip?: number; loaderChip?: number; bigBoot?: boolean } = {}): Uint8Array {
+function synthUpdateImg(opts: { chip?: number; loaderChip?: number; bigBoot?: boolean; plainUserdata?: boolean } = {}): Uint8Array {
   const parameter = 'FIRMWARE_VER: 14.0\nMACHINE_MODEL: TaishanPi3M\nCMDLINE: mtdparts=:0x00002000@0x00004000(uboot),0x00000800@0x00006000(misc),0x00020000@0x00006800(boot),-@0x00026800(userdata:grow)\n';
   const parm = new Uint8Array(8 + parameter.length + 4);
   parm.set(new TextEncoder().encode('PARM'), 0);
@@ -26,7 +31,7 @@ function synthUpdateImg(opts: { chip?: number; loaderChip?: number; bigBoot?: bo
   const uboot = new Uint8Array(4096).fill(0x55);
   const boot = new Uint8Array(opts.bigBoot ? 0x20001 * 512 : 6000).fill(0xbb);
   const sparse = new Uint8Array(64);
-  new DataView(sparse.buffer).setUint32(0, 0xed26ff3a, true);
+  if (!opts.plainUserdata) new DataView(sparse.buffer).setUint32(0, 0xed26ff3a, true);
   const parts: Array<[string, string, Uint8Array]> = [['parameter', 'parameter.txt', parm], ['uboot', 'Image/uboot.img', uboot], ['boot', 'Image/boot.img', boot], ['userdata', 'Image/userdata.img', sparse]];
   const header = 2048;
   let pos = header;
@@ -46,8 +51,7 @@ function synthUpdateImg(opts: { chip?: number; loaderChip?: number; bigBoot?: bo
     dv.setUint32(o + 108, p.d.length, true);
     rkaf.set(p.d, p.at);
   });
-  const loader = new Uint8Array(4096);
-  loader.set(new TextEncoder().encode('LDR '), 0);
+  const loader = LOADER.slice();
   new DataView(loader.buffer).setUint32(0x15, opts.loaderChip ?? RK3576, true);
   const head = new Uint8Array(0x66);
   const hv = new DataView(head.buffer);
@@ -84,9 +88,11 @@ describe('an update.img', () => {
     expect(img).toMatchObject({ chip: 'RK3576', model: 'TaishanPi3M', manufacturer: 'LCKFB', released: '2026-11-02', loader: { chip: 'RK3576' } });
     const plan = planUpdateRegions(bytesSource(file), img, 32e9);
     if ('stop' in plan) throw new Error(plan.stop);
-    expect(plan.regions.map((r) => [r.lba, r.source.size])).toEqual([[0x4000, 4096], [0x6800, 6000], [0x26800, 64]]);
+    // The boot loader last, as one block the boot ROM starts.
+    const block = loaderBlock(LOADER);
+    expect(plan.regions.map((r) => [r.lba, r.source.size])).toEqual([[0x4000, 4096], [0x6800, 6000], [0x26800, 64], [64, block.length]]);
+    expect(Buffer.from(plan.regions[3].source.read(0, block.length)).equals(Buffer.from(block))).toBe(true);
     expect(new TextDecoder().decode(plan.parameter)).toMatch(/^FIRMWARE_VER/);
-    expect(plan.loader.subarray(0, 4)).toEqual(new TextEncoder().encode('LDR '));
     expect(plan.summary).toMatchObject({ model: 'TaishanPi3M', partitions: [{ name: 'uboot' }, { name: 'boot' }, { name: 'userdata' }] });
   });
   it('refuses another chip, another chip\'s loader, a partition image too large for its place, an RKAF alone, a cut file, a small eMMC', () => {
@@ -97,7 +103,7 @@ describe('an update.img', () => {
     const big = synthUpdateImg({ bigBoot: true });
     expect(planUpdateRegions(bytesSource(big), readUpdateImage(bytesSource(big)), null)).toMatchObject({ stop: expect.stringMatching(/boot .* larger than its partition/) });
     const file = synthUpdateImg();
-    expect(() => readUpdateImage(bytesSource(file.slice(0x66 + 4096)))).toThrow(/RKAF archive without its RKFW header/);
+    expect(() => readUpdateImage(bytesSource(file.slice(0x66 + LOADER.length)))).toThrow(/RKAF archive without its RKFW header/);
     expect(() => readUpdateImage(bytesSource(file.slice(0, 5000)))).toThrow(/incomplete/);
     expect(planUpdateRegions(bytesSource(file), readUpdateImage(bytesSource(file)), 1 << 20)).toMatchObject({ stop: expect.stringMatching(/the eMMC has/) });
   });
@@ -107,7 +113,7 @@ describe('an update.img', () => {
     writeFileSync(p, synthUpdateImg());
     expect(await checkUpdateMd5(p, inspectUpdateImage(p))).toBeNull();
     const bad = synthUpdateImg();
-    bad[0x66 + 4096 + 2048 + 10] ^= 1;
+    bad[0x66 + LOADER.length + 2048 + 10] ^= 1;
     writeFileSync(p, bad);
     expect(await checkUpdateMd5(p, inspectUpdateImage(p))).toMatch(/does not match the MD5/);
     rmSync(dir, { recursive: true, force: true });
@@ -142,6 +148,39 @@ const hooks = (stages: string[] = [], log: string[] = []): Hooks => ({
 });
 
 describe.skipIf(!haveWasm)('over Maskrom against a pretend board', () => {
+  // The whole package as worker.ts writes it: the board must start from what is on the eMMC afterwards.
+  it('writes a package: partition table, partitions, and a boot loader the boot ROM starts', async () => {
+    // As a real RK3576: after the loader it still looks like Maskrom.
+    const board = new FakeBoard({ storages: { 1: 128 * MiB }, defaultStorage: 1, loaderLooksLikeMaskrom: true });
+    const runner = checkedRunner(await setup(board), 0x350e);
+    const file = bytesSource(synthUpdateImg({ plainUserdata: true }));
+    const img = readUpdateImage(file);
+    const res = await flashRegions(runner, {
+      loader: syntheticLoader(), storageCode: 1, storageLabel: 'eMMC', checkHeadBytes: 32 * MiB, resetAfter: true, reconnectTimeout: 5000,
+      plan: (capacity) => {
+        const r = planUpdateRegions(file, img, capacity);
+        return 'stop' in r ? r : { regions: r.regions, before: [{ what: 'Writing the partition table', files: [{ name: 'parameter.txt', data: r.parameter }], args: ([f]) => ['gpt', f] }] };
+      },
+    }, hooks());
+    expect(res).toMatchObject({ ok: true });
+    expect(blockProblem(board.contents(1, MiB, 64 * 512))).toBeNull();
+    expect(new TextDecoder().decode(board.contents(1, 8, 512))).toBe('EFI PART');
+    expect(board.contents(1, 4096, 0x4000 * 512).every((x) => x === 0x55)).toBe(true);
+    expect(board.contents(1, 6000, 0x6800 * 512).every((x) => x === 0xbb)).toBe(true);
+  });
+  it('writes nothing of a package whose boot loader is damaged', async () => {
+    const board = new FakeBoard({ storages: { 1: 128 * MiB }, defaultStorage: 1, loaderLooksLikeMaskrom: true });
+    const runner = await setup(board);
+    const bytes = synthUpdateImg();
+    bytes[0x66 + 9000] ^= 1;
+    const file = bytesSource(bytes);
+    const res = await flashRegions(runner, {
+      loader: syntheticLoader(), storageCode: 1, storageLabel: 'eMMC', checkHeadBytes: 32 * MiB, resetAfter: false, reconnectTimeout: 5000,
+      plan: (capacity) => planUpdateRegions(file, readUpdateImage(file), capacity),
+    }, hooks());
+    expect(res).toMatchObject({ ok: false, reason: 'The boot loader in this package cannot be used: its checksum is wrong. Nothing was written.' });
+    expect(board.log.filter((l) => l === 'cmd 0x15')).toEqual([]);
+  });
   it('writes the regions at their sectors after the commands before them, and reads them back', async () => {
     const board = new FakeBoard({ storages: { 1: 64 * MiB }, defaultStorage: 1 });
     const runner = await setup(board);

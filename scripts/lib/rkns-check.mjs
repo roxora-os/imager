@@ -1,7 +1,7 @@
 // Would the boot ROM start this block? Written from the format alone ("struct
 // header0_info_v2" and "struct image_entry" in U-Boot's tools/rkcommon.c) with
 // Node's own SHA-256, so that it cannot share a mistake with
-// src/woa/loader-block.ts. For the tests and scripts/check-loader.mjs.
+// src/maskrom/loader-block.ts. For the tests and scripts/check-loader.mjs.
 import { createHash } from 'node:crypto';
 
 const sha = (b) => createHash('sha256').update(b).digest();

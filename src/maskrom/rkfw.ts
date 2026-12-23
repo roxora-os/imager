@@ -8,8 +8,13 @@
 // Layouts: rkdeveloptool's RKImage.h (STRUCT_RKIMAGE_HEAD) and afptool's
 // update_header/update_part. The chip field holds the chip's digits as
 // ASCII, last digit first: "6753" for RK3576, as in rk3576_spl_loader.bin.
+// Packages over 4 GiB keep the high halves of sizes and offsets in fields that
+// are otherwise unused, each behind a mark: "HI" in the RKFW header, "H" in the
+// file name field of a part (rkupdate, RKImage.cpp and RKAndroidDevice.cpp,
+// (C) Rockchip, BSD-3-Clause; only the layout is taken).
 // From Maskrom Studio (src/woa/rkfw.ts), where it was written to be shared.
 
+import { LOADER_LBA, loaderBlock } from './loader-block';
 import type { ByteSource } from './rkcore';
 
 export const SECTOR = 512;
@@ -50,6 +55,12 @@ export interface UpdateImage {
 
 const le16 = (b: Uint8Array, o: number) => b[o] | (b[o + 1] << 8);
 const le32 = (b: Uint8Array, o: number) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
+const FOUR_GIB = 2 ** 32;
+/** What may follow the data: an MD5 of 32 characters, with a signature behind it. */
+const TAIL_MAX = 1 << 20;
+/** The most that may lie unused between two parts of a package over 4 GiB; each starts at a 2 KiB border. */
+const GAP_MAX = 1 << 20;
+
 const str = (b: Uint8Array) => {
   const z = b.indexOf(0);
   return new TextDecoder('latin1').decode(z >= 0 ? b.subarray(0, z) : b).trim();
@@ -86,6 +97,24 @@ export function parameterText(data: Uint8Array): string {
   return new TextDecoder('latin1').decode(body).replace(/\0+$/, '');
 }
 
+/**
+ * Over 4 GiB a part whose high half is missing still points into the file, but at other data. The parts lie one
+ * behind the other, so such a part overlaps another one or leaves a hole. Two entries for the same data are fine.
+ */
+function checkLargeLayout(parts: Array<{ name: string; file: string; pos: number; size: number }>, end: number): void {
+  const seen = new Set<string>();
+  const list = parts.filter((p) => p.size > 0 && p.file !== 'RESERVED' && !seen.has(`${p.pos}+${p.size}`) && seen.add(`${p.pos}+${p.size}`)).sort((x, y) => x.pos - y.pos);
+  const unsure = (name: string) => new Error(`The update.img is larger than 4 GiB, and where its part ${name} lies is not certain. It cannot be read safely.`);
+  let at = 0;
+  let before = list[0]?.name ?? '';
+  for (const p of list) {
+    if (p.pos < at || p.pos - at > GAP_MAX) throw unsure(p.pos < at ? p.name : before);
+    at = p.pos + p.size;
+    before = p.name;
+  }
+  if (end - at > GAP_MAX) throw unsure(before);
+}
+
 export function readUpdateImage(src: ByteSource): UpdateImage {
   if (src.size < 0x66 + 2048) throw new Error('The file is too small to be a Rockchip update.img.');
   const h = src.read(0, 0x66);
@@ -102,9 +131,11 @@ export function readUpdateImage(src: ByteSource): UpdateImage {
   const fwOffset = le32(h, 0x21);
   let fwSize = le32(h, 0x25);
   // Packages over 4 GiB keep the high half of the size in the reserved bytes ("HI").
-  if (h[0x29 + 14] === 0x48 && h[0x29 + 15] === 0x49) fwSize += le32(h, 0x29 + 16) * 2 ** 32;
+  if (h[0x29 + 14] === 0x48 && h[0x29 + 15] === 0x49) fwSize += le32(h, 0x29 + 16) * FOUR_GIB;
   const dataEnd = fwOffset + fwSize;
   if (fwOffset < 0x66 || dataEnd > src.size) throw new Error('The update.img is incomplete: its header says it is larger than the file. Was the download cut short?');
+  // The packer left out the high half: where the MD5 and the parts are is not certain.
+  if (src.size - dataEnd >= FOUR_GIB - TAIL_MAX) throw new Error('The update.img is larger than 4 GiB, but its header does not say how large. It cannot be read safely.');
   if (bootOffset + bootSize > src.size) throw new Error('The update.img is incomplete: its loader is cut off.');
 
   let loader: UpdateImage['loader'] = null;
@@ -121,11 +152,16 @@ export function readUpdateImage(src: ByteSource): UpdateImage {
   if (count === 0 || count > 64 || 140 + count * 112 > a.length) throw new Error(`The update.img lists ${count} parts, which cannot be right.`);
   const raw = [...Array(count).keys()].map((i) => {
     const o = 140 + i * 112;
-    return { name: str(a.subarray(o, o + 32)), file: str(a.subarray(o + 32, o + 92)), pos: le32(a, o + 96), nandAddr: le32(a, o + 100), size: le32(a, o + 108) };
+    const field = a.subarray(o + 32, o + 92);
+    const file = str(field);
+    // A mark counts only behind the end of the name, not as a letter of a long one.
+    const high = (mark: number) => (file.length < 50 && field[mark] === 0x48 ? le32(field, mark + 1) * FOUR_GIB : 0);
+    return { name: str(a.subarray(o, o + 32)), file, pos: le32(a, o + 96) + high(50), size: le32(a, o + 108) + high(55) };
   });
   for (const p of raw) {
     if (fwOffset + p.pos + p.size > dataEnd) throw new Error(`The part ${p.name} reaches past the end of the update.img.`);
   }
+  if (fwSize >= FOUR_GIB) checkLargeLayout(raw, fwSize);
   const param = raw.find((p) => p.name.toLowerCase() === 'parameter' || /parameter/i.test(p.file));
   if (!param) throw new Error('The update.img has no parameter.txt, so where its partitions go is unknown.');
   const parameter = parameterText(src.read(fwOffset + param.pos, param.size));
@@ -209,17 +245,24 @@ export interface UpdateSummary {
 }
 
 /**
- * The regions of an update.img once the storage size is known, with the
- * package's loader (written with ul) and parameter.txt (gpt), as RKDevTool's
- * "Upgrade Firmware" does: the partition table, the loader, the partitions.
+ * The regions of an update.img once the storage size is known, and its
+ * parameter.txt (gpt): the partition table, the partitions, then the boot
+ * loader. Never rkdeveloptool's "ul" for that one (loader-block.ts).
  */
 export function planUpdateRegions(file: ByteSource, img: UpdateImage, capacity: number | null):
-  { regions: Region[]; loader: Uint8Array; parameter: Uint8Array; summary: UpdateSummary } | { stop: string } {
+  { regions: Region[]; parameter: Uint8Array; summary: UpdateSummary } | { stop: string } {
   const p = planFactory(img, capacity);
   if ('stop' in p) return p;
+  // The whole block with its checksums, before anything is written.
+  let block: Uint8Array;
+  try { block = loaderBlock(file.read(img.loader!.offset, img.loader!.size)); } catch (e) { return { stop: (e as Error).message }; }
+  const first = Math.min(...img.partitions.map((x) => x.lba));
+  if (LOADER_LBA * SECTOR + block.length > first * SECTOR) return { stop: 'The boot loader in this package reaches into its first partition.' };
+  const regions = p.writes.map((w) => ({ lba: w.lba, source: sliceSource(file, w.offset, w.size), label: `the ${w.name} partition` }));
+  // Last, after everything it starts.
+  regions.push({ lba: LOADER_LBA, source: bytesSource(block), label: 'the boot loader' });
   return {
-    regions: p.writes.map((w) => ({ lba: w.lba, source: sliceSource(file, w.offset, w.size), label: `the ${w.name} partition` })),
-    loader: file.read(img.loader!.offset, img.loader!.size),
+    regions,
     parameter: new TextEncoder().encode(img.parameter),
     summary: summarize(img, p),
   };

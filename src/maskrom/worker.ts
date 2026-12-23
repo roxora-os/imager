@@ -149,10 +149,9 @@ self.addEventListener('message', async (ev: MessageEvent<WorkerRequest>) => {
         plan: (capacity) => {
           const r = planUpdateRegions(file, pkg, capacity);
           if ('stop' in r) return r;
-          // As RKDevTool's "Upgrade Firmware": the partition table from parameter.txt, then the loader, then the partitions.
+          // The partition table from parameter.txt, then the partitions, then the boot loader, compared like them.
           return { regions: r.regions, before: [
             { what: 'Writing the partition table', files: [{ name: 'parameter.txt', data: r.parameter }], args: ([f]) => ['gpt', f] },
-            { what: 'Writing the boot loader', files: [{ name: 'MiniLoaderAll.bin', data: r.loader }], args: ([f]) => ['ul', f] },
           ] };
         },
       }, hooks);
