@@ -1,8 +1,8 @@
 name: Checks
 
 # Every pull request, on Linux, in a few minutes: types, unit tests, and the
-# page in Electron against a pretend board. The screenshots, which have only
-# been looked at for the documentation, run at night or by hand.
+# page in Electron against a pretend board. The screenshots run at night or
+# by hand.
 #
 # ci.yml does the same with the screenshots in one job, and the writes to a
 # loop device and on a Mac. Its Linux "test" job can go once no open branch
