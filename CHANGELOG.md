@@ -4,10 +4,11 @@
 
 - An SD card or USB drive: only the drive you confirmed is written. Before,
   only its device name was compared. When a card was taken out during a long
-  download and another drive got its name, that drive was erased. Now its
-  size, model, serial number and connection, on Windows also its partition
-  table, are compared again just before it is opened, and on macOS once more
-  after the password. A drive taken out and put back has to be chosen again.
+  download and another drive got its name, that one could be erased. Now
+  its size, model, serial number and connection, on Windows also its
+  partition table, are compared again just before it is opened, and on
+  macOS once more after the password. A drive taken out and put back has to
+  be chosen again.
 - The computer does not go to sleep while a write runs, to a board, a card
   or a drive.
 - A vendor's `update.img` over Maskrom, 0.2.0 to 0.2.3: the boot loader was
