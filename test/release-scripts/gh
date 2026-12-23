@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""A stand-in for gh, for run.sh: one release and one run kept in $FAKE (a folder)."""
+import hashlib, json, os, pathlib, shutil, subprocess, sys
+
+fake = pathlib.Path(os.environ['FAKE'])
+rel = fake / 'release'
+a = sys.argv[1:]
+with open(fake / 'log', 'a') as f:
+    f.write(' '.join(a) + '\n')
+opt = lambda n: a[a.index(n) + 1]
+
+
+def jq(data, expr):
+    subprocess.run(['jq', '-r', expr], input=json.dumps(data), text=True, check=True)
+
+
+def put(files, clobber):
+    for f in map(pathlib.Path, files):
+        if (rel / 'files' / f.name).exists() and not clobber:
+            sys.exit(f'{f.name} already exists')
+        shutil.copy(f, rel / 'files')
+
+
+if a[0] == 'api' and '/releases/tags/' in a[1]:
+    if (fake / 'down').exists():
+        sys.exit('gh: Bad Gateway (HTTP 502)')
+    if not rel.exists():
+        print('{"message":"Not Found"}')
+        sys.exit('gh: Not Found (HTTP 404)')
+    jq({'assets': [{'name': f.name, 'digest': 'sha256:' + hashlib.sha256(f.read_bytes()).hexdigest()}
+                   for f in sorted((rel / 'files').iterdir())]}, opt('--jq'))
+elif a[0] == 'api' and a[1].endswith('/commits/main'):
+    jq({'sha': 'newest'}, opt('--jq'))
+elif a[:2] == ['release', 'create']:
+    (rel / 'files').mkdir(parents=True)
+    put([x for x in a[3:a.index('-R')]], False)
+    shutil.copy(opt('--notes-file'), rel / 'notes')
+    (rel / 'pre').write_text(str('--prerelease' in a))
+elif a[:2] == ['release', 'upload']:
+    put(a[3:a.index('-R')], '--clobber' in a)
+elif a[:2] == ['release', 'edit']:
+    shutil.copy(opt('--notes-file'), rel / 'notes')
+elif a[:2] == ['release', 'view']:
+    jq({'body': (rel / 'notes').read_text()}, opt('--jq'))
+elif a[:2] == ['run', 'view']:
+    print((fake / ('run.json' if '--json' in a else 'run.txt')).read_text())
+elif a[:2] == ['run', 'rerun']:
+    pass
+else:
+    sys.exit(f'fake gh: {a}')

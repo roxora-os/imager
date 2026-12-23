@@ -84,9 +84,27 @@ fi
 # and not the rolling "ci" release (an untested build of main, which the
 # app offers only to those who chose the CI tier in Settings).
 # Within it, an asset's digest and download URL follow its name.
-tr ',{}' '\n\n\n' < "$tmp/release.json" | sed 's/^ *//' > "$tmp/fields.all"
+split() { tr ',{}' '\n\n\n' < "$tmp/release.json" | sed 's/^ *//' > "$tmp/fields.all"; }
+split
 pick=$(awk '/^"tag_name":/ {n++; ci = ($0 ~ /^"tag_name": *"ci"/)} /^"draft": *false/ && n && !ci {print n; exit}' "$tmp/fields.all")
 [ -n "$pick" ] || die "found no release on GitHub"
+# A new release has its Linux and Windows files first; the DMGs are added when
+# they are built. Until then a Mac gets the newest release that has one.
+if [ "$kind" = dmg ]; then
+  newest_dmg() {
+    awk -v beta="$beta" -v a="$arch" '/^"tag_name":/ {n++; ok = ($0 !~ /^"tag_name": *"ci"/)}
+      /^"draft": *true/ || (/^"prerelease": *true/ && beta == "") {ok = 0}
+      n && ok && $0 ~ ("^\"name\": *\".*-macos-" a "[.]dmg\"") {print n; exit}' "$tmp/fields.all"
+  }
+  dmg=$(newest_dmg)
+  if [ -z "$dmg" ] && fetch "$API?per_page=20"; then
+    split
+    dmg=$(newest_dmg)
+    if [ -n "$dmg" ]; then say "The newest release has no macOS file yet: taking the one before it."; fi
+  fi
+  [ -n "$dmg" ] || die "no release has a macOS file yet; see https://github.com/$REPO/releases"
+  pick=$dmg
+fi
 awk -v p="$pick" '/^"tag_name":/ {n++} n == p' "$tmp/fields.all" > "$tmp/fields"
 tag=$(sed -n 's/^"tag_name": *"\([^"]*\)".*/\1/p' "$tmp/fields" | head -1)
 name=$(sed -n 's/^"name": *"\([^"]*\)".*/\1/p' "$tmp/fields" | grep -E -e "$pattern" | head -1)

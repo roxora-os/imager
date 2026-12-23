@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- macOS: a new version is offered once its DMG is there. Linux and Windows
+  files can now come out earlier, and `install.sh` takes the release before
+  it until then.
+
 ## 0.2.3
 
 - Windows: writing over Maskrom is off for now, in the app and in the web

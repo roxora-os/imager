@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      macos:
+        description: The macOS job (its runners are scarce); auto runs it when files it tests changed
+        type: choice
+        options: [auto, "true", "false"]
+        default: auto
 
 permissions:
   contents: read
@@ -49,7 +55,9 @@ jobs:
           done
           exit 1
       - name: Shell scripts
-        run: shellcheck -S warning install.sh packaging/*.sh scripts/*.sh
+        run: shellcheck -S warning install.sh packaging/*.sh scripts/*.sh test/release-scripts/run.sh
+      - name: Release in two steps, retries, install.sh before the DMGs are there (a pretend GitHub)
+        run: bash test/release-scripts/run.sh
       - run: npm run typecheck
       - name: Unit tests (catalog, targets, both languages, Maskrom through the WASM against a pretend board)
         run: npm test
@@ -82,10 +90,40 @@ jobs:
           name: screenshots
           path: shots/
 
+  mac-needed:
+    name: Did files of the macOS job change
+    runs-on: ubuntu-24.04
+    outputs:
+      run: ${{ steps.look.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      # Always on main; on a branch when what it tests differs from main.
+      - id: look
+        env:
+          ASKED: ${{ inputs.macos }}
+        run: |
+          case "$GITHUB_EVENT_NAME/$ASKED" in
+            push/*|*/true) run=true ;;
+            */false) run=false ;;
+            *) git diff --name-only origin/main...HEAD > "$RUNNER_TEMP/changed"
+               run=$(sh scripts/mac-files.sh < "$RUNNER_TEMP/changed") ;;
+          esac
+          echo "macOS job: $run"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   sd-e2e-mac:
     name: SD write through authopen to a RAM disk on macOS
+    needs: mac-needed
+    if: needs.mac-needed.outputs.run == 'true'
     runs-on: macos-15
     timeout-minutes: 20
+    # One macOS job at a time; a version tag's takes the runner (release.yml).
+    concurrency:
+      group: macos-arm64
+      queue: max
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

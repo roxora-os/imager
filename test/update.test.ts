@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  aptRepoCarries, assetSha256, brewCaskName, brewCaskOwns, brewCommand, checkDue, compareVersions, installKind, judgeReleases, newestRelease, pickAsset,
+  aptRepoCarries, assetSha256, brewCaskName, brewCaskOwns, brewCommand, checkDue, compareVersions, installKind, judgeReleases, newestRelease, pickAsset, releasesFor,
   UPDATE_INTERVAL, whatsNew, type AppRelease, type ReleaseAsset,
 } from '../src/shared/update';
 
@@ -97,6 +97,15 @@ describe('what a check says', () => {
   it('offers a version without a file when the release has none for this install', () => {
     const r = judgeReleases('0.1.3', [rel('0.1.4', { assets: [asset('SHA256SUMS')] })], o);
     expect(r).toMatchObject({ state: 'newer', offer: { version: '0.1.4', asset: null } });
+  });
+  it('waits for the DMG on a Mac: the release before it is offered, or nothing', () => {
+    const noDmg = rel('0.1.5', { assets: [asset('roxora-imager-0.1.5-linux-x86_64.AppImage')] });
+    const mac = { beta: false, kind: 'dmg' as const, arch: 'arm64' };
+    const check = (current: string) => judgeReleases(current, releasesFor([noDmg, rel('0.1.4')], 'dmg', 'arm64'), mac);
+    expect(check('0.1.3')).toMatchObject({ state: 'newer', offer: { version: '0.1.4', asset: { name: 'roxora-imager-0.1.4-macos-arm64.dmg' } } });
+    expect(check('0.1.4')).toMatchObject({ state: 'current' });
+    // Other installs, and Homebrew (which takes no file from the release here), see every release.
+    for (const kind of ['appimage', 'brew', 'none'] as const) expect(releasesFor([noDmg, rel('0.1.4')], kind, 'x64')).toHaveLength(2);
   });
   it('still says a newer version is out for a copy apt updates, with no file to download', () => {
     const r = judgeReleases('0.1.9', [rel('0.1.10'), rel('0.1.9')], { beta: false, kind: 'apt', arch: 'arm64' });

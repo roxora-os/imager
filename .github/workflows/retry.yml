@@ -1,0 +1,30 @@
+name: Retry failed builds
+
+# Runners and GitHub's artifact storage fail now and then (a DNS error on
+# upload, a macOS runner that never comes). A failed Release or CI run of main
+# or a version tag gets its failed jobs run again, with the jobs that depend on
+# them. How often, and what is left for a person: scripts/retry-run.sh.
+on:
+  workflow_run:
+    workflows: [Release, CI]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+jobs:
+  rerun:
+    # Only builds that publish something (main, version tags) are retried; a
+    # branch's failing test is a real failure and needs no second and third run.
+    if: >-
+      contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion) &&
+      github.event.workflow_run.event == 'push' &&
+      (github.event.workflow_run.head_branch == 'main' || startsWith(github.event.workflow_run.head_branch, 'v'))
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/retry-run.sh ${{ github.event.workflow_run.id }}

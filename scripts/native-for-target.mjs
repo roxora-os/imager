@@ -1,7 +1,9 @@
 // Before packaging: make node_modules hold native addons for the target only.
 // Prebuilds for other systems and CPUs are removed, and a prebuild built for
 // the wrong CPU is replaced by a build from source (lzma-native 8.0.6 ships
-// x86-64 files in prebuilds/linux-arm64/). Run on a runner of the target CPU.
+// x86-64 files in prebuilds/linux-arm64/). Run on a runner of the target CPU;
+// on macOS the other CPU works too (clang builds for both): addons npm built
+// for this machine are then built again for the target.
 //   node scripts/native-for-target.mjs [arch]
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, readdirSync, rmSync, statSync } from 'node:fs';
@@ -35,7 +37,7 @@ for (const pkg of packages()) {
       let built = nodeFiles(join(pkg, 'build', 'Release')).find((b) => machines(b).includes(arch));
       if (!built) {
         console.log(`${pkg}: building from source for ${arch}`);
-        execFileSync('npx', ['node-gyp', 'rebuild'], { cwd: pkg, stdio: 'inherit', shell: platform === 'win32' });
+        execFileSync('npx', ['node-gyp', 'rebuild', `--arch=${arch}`], { cwd: pkg, stdio: 'inherit', shell: platform === 'win32' });
         built = nodeFiles(join(pkg, 'build', 'Release')).find((b) => machines(b).includes(arch));
       }
       if (!built) { console.log(`FAIL: ${f} is ${machines(f).join('+')}, and no ${arch} build of ${pkg} could be made`); failed = true; continue; }
@@ -43,6 +45,26 @@ for (const pkg of packages()) {
       copyFileSync(built, f);
       console.log(`${f}: was ${was}, replaced by ${built} (${arch})`);
     }
+  }
+}
+if (platform === 'darwin' && arch !== process.arch) {
+  for (const pkg of packages()) {
+    // Without sources it is a tool for this machine (@resvg/resvg-js-darwin-x64), not in the app.
+    if (!existsSync(join(pkg, 'binding.gyp'))) continue;
+    // @ronomon/direct-io keeps its addon beside package.json and deletes build/.
+    const built = () => [...nodeFiles(pkg), ...nodeFiles(join(pkg, 'build', 'Release'))];
+    if (built().every((f) => machines(f).includes(arch))) continue;
+    // node-gyp-build looks into build/ first: without it the right prebuild is used.
+    if (nodeFiles(join(pkg, 'prebuilds', target)).some((f) => machines(f).includes(arch))) {
+      rmSync(join(pkg, 'build'), { recursive: true, force: true });
+      console.log(`${pkg}: build/ for ${process.arch} removed, the ${target} prebuild stays`);
+      continue;
+    }
+    console.log(`${pkg}: building for ${arch} on ${process.arch}`);
+    execFileSync('npx', ['node-gyp', 'rebuild', `--arch=${arch}`], { cwd: pkg, stdio: 'inherit' });
+    if (nodeFiles(pkg).length) rmSync(join(pkg, 'build'), { recursive: true, force: true });
+    const wrong = built().filter((f) => !machines(f).includes(arch));
+    if (wrong.length) { console.log(`FAIL: still not ${arch}: ${wrong.join(', ')}`); failed = true; }
   }
 }
 console.log(failed ? 'FAIL' : `native addons are for ${target}`);

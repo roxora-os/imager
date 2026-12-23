@@ -205,6 +205,16 @@ export function pickAsset(assets: ReleaseAsset[] | undefined, kind: InstallKind,
   return (assets ?? []).find((a) => typeof a?.name === 'string' && re.test(a.name) && !/[\\/]/.test(a.name)) ?? null;
 }
 
+/**
+ * The releases that matter to this copy. A release is published with the
+ * Linux and Windows files; the DMGs are added when a macOS runner has built
+ * them (release.yml). Until then a copy from a DMG is not told about it: it
+ * could not install it.
+ */
+export function releasesFor(list: AppRelease[], kind: InstallKind, arch: string): AppRelease[] {
+  return kind === 'dmg' ? list.filter((r) => r && pickAsset(r.assets, kind, arch)) : list;
+}
+
 /** The SHA-256 GitHub lists for an asset, or null: without it nothing is installed. */
 export function assetSha256(a: ReleaseAsset): string | null {
   const m = /^sha256:([0-9a-f]{64})$/.exec(a.digest ?? '');

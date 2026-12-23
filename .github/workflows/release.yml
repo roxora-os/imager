@@ -3,8 +3,12 @@ name: Release
 # Packages for Windows (x64 and arm64), macOS (arm64 and x86_64) and Linux
 # (AppImage, .deb and .rpm for x86_64 and arm64), attached to a GitHub
 # release on a version tag. The layout follows gahingwoo/RKDevelopTool-GUI's release.yml:
-# unsigned unless signing secrets exist, the scarce Intel macOS runner never
-# blocks the release, and the notes come from CHANGELOG.md.
+# unsigned unless signing secrets exist, and the notes come from CHANGELOG.md.
+# macOS runners are scarce: Linux and Windows are published without waiting for
+# one, and the DMGs are added to the same release when they are built. All
+# macOS jobs of this repository run one at a time per kind of runner (the
+# concurrency groups macos-intel and macos-arm64, also in ci.yml), and a
+# version tag takes the runner from the others; retry.yml runs those again.
 # Every push to main also builds everything and replaces the rolling "ci"
 # release (a pre-release): the app's CI update tier.
 on:
@@ -12,6 +16,15 @@ on:
     tags: ["v[0-9]*"]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      only_macos:
+        description: Build only the macOS packages
+        type: boolean
+        default: false
+      mac_runner:
+        description: Runner that builds both DMGs (empty = the variable MACOS_RUNNER, else macos-15-intel)
+        type: string
+        default: ""
 
 # Two pushes to main in a row: the older build is not worth finishing.
 concurrency:
@@ -41,6 +54,7 @@ jobs:
   linux:
     name: Linux ${{ matrix.arch }}
     needs: wasm
+    if: ${{ !inputs.only_macos }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -202,19 +216,20 @@ jobs:
           (cd dist && ./*.AppImage --appimage-extract > /dev/null)
           ELECTRON_RUN_AS_NODE=1 dist/squashfs-root/roxora-imager scripts/check-decompress.cjs "$PWD/dist/squashfs-root/resources/app.asar"
 
+  # Both DMGs on one runner, so a release needs one macOS runner and not two.
+  # An Intel one: they come more often than arm64 ones, and everything but
+  # starting the arm64 app works there (packaging/build-macos.sh). An arm64
+  # runner builds both as well: set the repository variable MACOS_RUNNER to
+  # macos-15 when Intel runners get scarce or are retired (2027).
   macos:
-    name: macOS ${{ matrix.arch }}
+    name: macOS DMGs
     needs: wasm
-    runs-on: ${{ matrix.runner }}
-    # Intel runners are scarce and retire around August 2027; never let
-    # that build block the release.
-    continue-on-error: ${{ matrix.arch == 'x86_64' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { arch: arm64, runner: macos-15, eb: arm64, out: mac-arm64 }
-          - { arch: x86_64, runner: macos-15-intel, eb: x64, out: mac }
+    runs-on: ${{ inputs.mac_runner || vars.MACOS_RUNNER || 'macos-15-intel' }}
+    timeout-minutes: 60
+    concurrency:
+      group: ${{ endsWith(inputs.mac_runner || vars.MACOS_RUNNER || 'macos-15-intel', '-intel') && 'macos-intel' || 'macos-arm64' }}
+      cancel-in-progress: ${{ startsWith(github.ref, 'refs/tags/') }}
+      queue: ${{ startsWith(github.ref, 'refs/tags/') && 'single' || 'max' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -233,61 +248,53 @@ jobs:
           NODE_ENV: production
       - run: npm run icons
       - run: brew install create-dmg
-      - name: Native addons for this CPU
-        run: node scripts/native-for-target.mjs ${{ matrix.eb }}
-      - name: Electron app
-        run: |
-          npx electron-builder --mac dir --${{ matrix.eb }} --publish never
-          app=$(ls -d dist/${{ matrix.out }}/*.app | head -1)
-          [ "$app" = "dist/${{ matrix.out }}/Roxora Imager.app" ] || mv "$app" "dist/${{ matrix.out }}/Roxora Imager.app"
-          ls "dist/${{ matrix.out }}/Roxora Imager.app/Contents/MacOS" "dist/${{ matrix.out }}/Roxora Imager.app/Contents/Resources"
-      # Developer ID + hardened runtime when the signing secrets are set,
-      # ad hoc otherwise.
-      - name: Sign the app
-        env:
+      - name: App and DMG for Intel
+        env: &signing
           MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
-        run: bash packaging/macos-sign.sh app "dist/${{ matrix.out }}/Roxora Imager.app"
-      - name: Confirm the architecture
-        run: file "dist/${{ matrix.out }}/Roxora Imager.app/Contents/MacOS/"*
-      - name: Icon and no firmware blobs in the app
-        run: |
-          node scripts/check-package.mjs "dist/${{ matrix.out }}/Roxora Imager.app/Contents/Resources" ${{ matrix.eb }}
-          /usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "dist/${{ matrix.out }}/Roxora Imager.app/Contents/Info.plist"
-          cmp build-res/icon.icns "dist/${{ matrix.out }}/Roxora Imager.app/Contents/Resources/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "dist/${{ matrix.out }}/Roxora Imager.app/Contents/Info.plist")"
-          echo "OK: the bundle's icon is the design .icns"
-
-      - name: Create the DMG
-        run: |
-          V=$(node -p "require('./package.json').version")
-          bash packaging/make-dmg.sh "dist/${{ matrix.out }}/Roxora Imager.app" "dist/roxora-imager-$V-macos-${{ matrix.arch }}.dmg"
-      - name: Notarize the DMG
-        env:
-          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
-          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
-        run: bash packaging/macos-sign.sh dmg dist/*.dmg
-      - name: Smoke-test the app
-        run: |
-          set +e
-          # macOS has no timeout(1); SIGALRM after 30 s gives 142.
-          exe=$(ls "dist/${{ matrix.out }}/Roxora Imager.app/Contents/MacOS/"* | head -1)
-          ELECTRON_ENABLE_LOGGING=1 perl -e 'alarm 30; exec @ARGV' "$exe" --enable-logging > /tmp/app.log 2>&1
-          rc=$?
-          cat /tmp/app.log
-          [ "$rc" = 142 ] || { echo "FAIL: exited with $rc"; exit 1; }
+        run: bash packaging/build-macos.sh x86_64
+      - name: App and DMG for Apple silicon
+        env: *signing
+        run: bash packaging/build-macos.sh arm64
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-${{ matrix.arch }}
+          name: macos
           path: dist/*.dmg
+
+  # The arm64 app was built on an Intel Mac, which cannot start it. This waits
+  # for an arm64 runner; only the pull request for the casks waits for it.
+  macos-arm64:
+    name: The arm64 DMG starts on Apple silicon
+    needs: macos
+    runs-on: macos-15
+    timeout-minutes: 15
+    # On main a runner that never came is no reason for a failed run.
+    continue-on-error: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    concurrency:
+      group: macos-arm64
+      cancel-in-progress: ${{ startsWith(github.ref, 'refs/tags/') }}
+      queue: ${{ startsWith(github.ref, 'refs/tags/') && 'single' || 'max' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos
+          path: dist
+      - name: Copy the app out of the DMG and start it
+        run: |
+          mkdir "$RUNNER_TEMP/mnt" "$RUNNER_TEMP/app"
+          hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$RUNNER_TEMP/mnt" dist/*-macos-arm64.dmg
+          ditto "$RUNNER_TEMP/mnt/Roxora Imager.app" "$RUNNER_TEMP/app/Roxora Imager.app"
+          hdiutil detach "$RUNNER_TEMP/mnt"
+          bash packaging/smoke-macos.sh "$RUNNER_TEMP/app/Roxora Imager.app"
+
   windows:
     name: Windows ${{ matrix.arch }}
     needs: wasm
+    if: ${{ !inputs.only_macos }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -381,33 +388,39 @@ jobs:
             dist/*-windows-${{ matrix.arch }}.zip
 
   release:
-    name: Publish the release
-    needs: [version, linux, linux-arm64-noble, macos, windows]
-    if: startsWith(github.ref, 'refs/tags/') && !cancelled() && needs.version.result == 'success' && needs.linux.result == 'success' && needs.linux-arm64-noble.result == 'success' && needs.macos.result == 'success' && needs.windows.result == 'success'
+    name: Publish the release (Linux and Windows)
+    needs: [version, linux, linux-arm64-noble, windows]
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      # The notes are the tag's section of CHANGELOG.md; the script fails
-      # when there is none, so a release never goes out with blank notes.
-      - run: sh packaging/release-notes.sh "${GITHUB_REF_NAME#v}" > release-notes.md
       - uses: actions/download-artifact@v4
         with:
-          path: artifacts
-      - name: Checksums
-        run: |
-          mkdir out
-          find artifacts -path artifacts/rkdeveloptool-wasm -prune -o -type f -exec cp {} out/ \;
-          (cd out && sha256sum -- * > SHA256SUMS)
-          cat out/SHA256SUMS
-      # The tag decides: vX.Y.Z is a normal release, which the app and
-      # install.sh offer to everyone; a tag with a suffix (vX.Y.Z-beta.N) is
-      # a beta, published as a pre-release and offered only to those who
-      # asked for betas.
-      - uses: softprops/action-gh-release@v2
+          pattern: "{linux,windows}-*"
+          merge-multiple: true
+          path: out
+      # The notes are the tag's section of CHANGELOG.md; the script fails when
+      # there is none, so a release never goes out with blank notes.
+      - name: Make the release, with SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh packaging/publish-release.sh first "$GITHUB_REF_NAME" out
+
+  release-macos:
+    name: Add the macOS files to the release
+    needs: [release, macos]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          files: out/*
-          body_path: release-notes.md
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          name: macos
+          path: out
+      - name: Add both DMGs, SHA256SUMS over all files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh packaging/publish-release.sh macos "$GITHUB_REF_NAME" out
 
   ci-release:
     name: Rolling "ci" release (untested build of main)
@@ -445,9 +458,10 @@ jobs:
 
   homebrew-tap:
     name: Pull request to gahingwoo/homebrew-tap
-    needs: release
+    # Both DMGs are on the release (the cask holds their SHA-256) and the arm64 app has started.
+    needs: [release-macos, macos-arm64]
     # Normal releases only: a pre-release has no cask (scripts/bump-cask.mjs).
-    if: startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-') && needs.release.result == 'success'
+    if: startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-')
     runs-on: ubuntu-24.04
     env:
       # A fine-grained token with Contents and Pull requests read and write

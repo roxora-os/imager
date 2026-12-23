@@ -22,7 +22,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   APT_COMMAND, APT_PACKAGE, aptRepoCarries, assetSha256, BREW_CASK, brewCaskName, brewCommand, checkDue, installKind, judgeChannel,
-  pickAsset,
+  pickAsset, releasesFor,
   type AppRelease, type InstallKind, type ReleaseAsset, type UpdateCheck, type UpdateResult,
 } from '../shared/update';
 import { pickRelease, type Channel } from '../shared/channel';
@@ -105,8 +105,9 @@ declare const __BUILD_COMMIT__: string;
 /** The commit this copy was built from (scripts/build.mjs), for the CI tier. */
 const BUILD_COMMIT = typeof __BUILD_COMMIT__ === 'string' ? __BUILD_COMMIT__ : 'unknown';
 
-function judge(list: AppRelease[], channel: Channel): UpdateCheck {
+function judge(all: AppRelease[], channel: Channel): UpdateCheck {
   const { kind, arch } = detectInstall();
+  const list = releasesFor(all, kind, arch);
   const res = judgeChannel(app.getVersion(), BUILD_COMMIT, list, { channel, kind, arch });
   if (res.state === 'newer') {
     const release = channel === 'ci' ? pickRelease(list, 'ci')! : pickRelease(list.filter((r) => r.tag_name !== 'ci'), channel)!;
