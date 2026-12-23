@@ -68,8 +68,9 @@ jobs:
         with:
           name: rkdeveloptool-wasm
           path: vendor/rkdeveloptool-wasm
-      - run: npm run build
-      # To run one of them here: npm run build && xvfb-run -a node scripts/electron-scroll-e2e.mjs
+      # maskrom-off opens the web build too.
+      - run: npm run build && npm run build:web
+      # To run one of them here: npm run build && npm run build:web && xvfb-run -a node scripts/electron-scroll-e2e.mjs
       - run: xvfb-run -a node scripts/electron-maskrom-e2e.mjs
       - run: xvfb-run -a node scripts/electron-maskrom-off-e2e.mjs
         if: success() || failure()
@@ -95,7 +96,7 @@ jobs:
           path: vendor/rkdeveloptool-wasm
       - name: A Chinese font
         run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
-      - run: npm run build
+      - run: npm run build && npm run build:web
       - run: xvfb-run -a node scripts/shots.mjs shots
       - run: xvfb-run -a node scripts/web-shots.mjs shots/web
       - uses: actions/upload-artifact@v4
